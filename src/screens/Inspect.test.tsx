@@ -19,12 +19,12 @@ beforeEach(() => {
   });
 });
 
-it('annotates the current photo, prefetches the next, and links markers to notes', async () => {
+it('annotates the current photo, waits for navigation before requesting the next, and links markers to notes', async () => {
   const user = userEvent.setup();
   renderWithSession(<Inspect index={0} />, synthesizedState());
 
   expect(await screen.findByText('The sun sits on the upper-right third.')).toBeInTheDocument();
-  await waitFor(() => expect(annotate).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(annotate).toHaveBeenCalledTimes(1));
 
   const marker = screen.getByRole('button', { name: 'Marker 1' });
   await user.click(marker);

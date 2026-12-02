@@ -164,3 +164,17 @@ it('keeps an excluded photo visible but unselected after returning to selection'
   expect(screen.getByRole('button', { name: `Select ${state.photos[1].name}` })).toHaveAttribute('aria-pressed', 'false');
   expect(screen.getByRole('button', { name: 'Analyze' })).toBeDisabled();
 });
+
+it('replaces a board only after valid new photos are chosen', async () => {
+  const { state } = renderWithSession(<Select />, analyzedState());
+  const replace = screen.getByLabelText('Replace photos');
+  vi.mocked(prepareImage).mockRejectedValueOnce(new Error('bad file'));
+  await userEvent.upload(replace, file('broken.jpg'));
+  expect(await screen.findByRole('button', { name: 'Deselect p1.jpg' })).toBeInTheDocument();
+  await userEvent.upload(replace, [file('green.jpg'), file('yellow.jpg')]);
+  expect(screen.queryByRole('button', { name: 'Deselect p1.jpg' })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Analyze' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  expect(state().photos.map((p) => p.name)).toEqual(['green.jpg', 'yellow.jpg']);
+  expect(state().analyses).toEqual({});
+});

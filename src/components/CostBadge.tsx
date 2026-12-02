@@ -25,7 +25,7 @@ export function CostBadge({ placement = 'below' }: { placement?: 'below' | 'abov
               ))}
             </ul>
           )}
-          <p className="mt-2 text-muted">Costs are reported by OpenRouter for each call.</p>
+          <p className="mt-2 text-muted">A dash means the provider did not report the cost.</p>
         </div>
       )}
     </div>

@@ -33,7 +33,7 @@
   .btn-secondary { @apply inline-flex min-h-12 items-center justify-center rounded-2xl border border-line bg-surface px-5 font-semibold text-ink disabled:opacity-40; }
   .card { @apply rounded-2xl border border-line bg-surface p-4; }
   .field { @apply mt-4 block text-sm font-semibold; }
-  .field input { @apply mt-1 block w-full rounded-xl border border-line bg-bg px-3 py-2 font-normal; }
+  .field input { -webkit-user-select: text; user-select: text; @apply mt-1 block w-full rounded-xl border border-line bg-bg px-3 py-2 font-normal; }
   .hint { @apply mt-1 text-xs text-muted; }
   .chip { @apply rounded-full border border-line bg-surface px-3 py-1 text-xs; }
 }

@@ -35,7 +35,7 @@ it('shows the goal in the profile card when the profile has one', () => {
 
 it('Start over clears the cost log so the next run starts at zero', async () => {
   resetCostLog();
-  saveSettings({ apiKey: 'sk-test' });
+  saveSettings({ apiKey: 'sk-or-test' });
   const body = { model: 'm', choices: [{ message: { content: '{}' } }], usage: { cost: 0.001 } };
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, statusText: 'ok', json: async () => body } as unknown as Response));
   await chatJSON({ op: 'x', system: 's', user: 'u' }, (raw) => raw);

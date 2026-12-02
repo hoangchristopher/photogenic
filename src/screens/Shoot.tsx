@@ -38,7 +38,7 @@ const write = (key: string, value: string) => { try { localStorage.setItem(key, 
 function problemFor(err: unknown): { problem: Problem; uncertain: boolean } {
   if (err instanceof PhotoOpenError) return { problem: { title: 'Couldn’t use this photo.', text: err.message, action: null }, uncertain: false };
   if (err instanceof ApiError) {
-    if (err.kind === 'nokey' || err.kind === 'auth') return { problem: { title: 'Your OpenRouter key needs attention.', text: err.message, action: 'settings' }, uncertain: false };
+    if (err.kind === 'nokey' || err.kind === 'auth') return { problem: { title: 'Your API key needs attention.', text: err.message, action: 'settings' }, uncertain: false };
     if (err.kind === 'model') return { problem: { title: 'The selected model is unavailable.', text: err.message, action: 'settings' }, uncertain: false };
     if (err.kind === 'credit') return { problem: { title: 'Out of credit.', text: err.message, action: 'credit' }, uncertain: false };
     if (err.kind === 'rate') return { problem: { title: 'Too many requests.', text: err.message, action: 'retry' }, uncertain: false };
@@ -59,6 +59,7 @@ export function Shoot() {
   const [shot, setShot] = useState<Shot | null>(null);
   const [result, setResult] = useState<{ guidance: Guidance; meta: CallMeta } | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sheet, setSheet] = useState<null | 'shot' | 'settings'>(null);
   const [rotateDismissed, setRotateDismissed] = useState(false);
@@ -133,6 +134,7 @@ export function Shoot() {
     busyRef.current = true;
     setBusy(true);
     setSheet(null);
+    setOpening(file.name);
     try {
       let next: Shot;
       try {
@@ -141,11 +143,12 @@ export function Shoot() {
       } catch (err) {
         // Keep the previous photo on screen (spec 5); no Retry, it would coach the old shot.
         setResult(null);
-        setProblem({ ...problemFor(err).problem, action: null });
+        setProblem({ ...problemFor(err).problem, text: shot ? `Could not open ${file.name}. Showing your previous shot, ${shot.file.name}.` : problemFor(err).problem.text, action: null });
         return;
       }
       currentId.current = next.id;
       setShot(next);
+      setOpening(null);
       setResult(null);
       setProblem(null);
       setShowLookNote(false);
@@ -157,6 +160,7 @@ export function Shoot() {
         try { await coach(next); } finally { holding.current = false; }
       }
     } finally {
+      setOpening(null);
       busyRef.current = false;
       setBusy(false);
     }
@@ -165,7 +169,9 @@ export function Shoot() {
   const label = photoLabel(gear);
   let stage;
   const isLiked = shot ? liked.has(shot.id) : false;
-  if (result && !busy && shot) {
+  if (opening !== null) {
+    stage = <div className="empty-state" role="status"><h1>Opening your photo…</h1><p>{opening}</p></div>;
+  } else if (result && !busy && shot) {
     const g = result.guidance;
     // Calm layout when the shot has the user's look, or they said they like it: the move becomes optional.
     const calm = isLiked || !!verdict?.hasLook;
@@ -218,7 +224,7 @@ export function Shoot() {
     stage = (
       <div className="stage-grid">
         {instruction}
-        <figure className={`visual shot${busy ? ' is-busy' : ''}`}><img src={shot.url} alt="Your last shot" /></figure>
+        <figure className={`visual shot${busy ? ' is-busy' : ''}`}><img key={shot.url} src={shot.url} alt="Your last shot" /></figure>
       </div>
     );
   } else {
@@ -249,7 +255,7 @@ export function Shoot() {
       <nav className="toolbar" aria-label="Controls">
         <div className="tool-group start">
           <button type="button" className="tool round" aria-label="Back" onClick={() => navigate('/saved')}><span aria-hidden="true">←</span></button>
-          <button type="button" className="tool" onClick={() => setSheet('shot')}><Glyph name="photo" /><span>Last Shot</span></button>
+          <button type="button" className="tool" disabled={opening !== null} onClick={() => setSheet('shot')}><Glyph name="photo" /><span>Last Shot</span></button>
         </div>
         {result && !busy ? (
           <div className="segmented" role="group" aria-label="Guidance view">
@@ -269,7 +275,7 @@ export function Shoot() {
         <Sheet title="Last Shot" onClose={() => setSheet(null)}>
           {shot ? (
             <div className="grid gap-4 sm:grid-cols-2">
-              <img src={shot.url} alt="Your last shot" className="w-full rounded-xl" />
+              <img key={shot.url} src={shot.url} alt="Your last shot" className="w-full rounded-xl" />
               <div className="space-y-2 text-sm">
                 <p className="eyebrow">{result ? <AiTag /> : busy ? 'Looking at it…' : 'Not coached yet'}</p>
                 <h3 className="text-lg font-bold">{result ? (isLiked ? 'Your call, and it counts.' : verdict?.hasLook ? 'This one has your look.' : TITLES[result.guidance.direction]) : 'No suggestion yet.'}</h3>

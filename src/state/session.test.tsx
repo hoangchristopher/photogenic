@@ -55,7 +55,7 @@ describe('sessionReducer', () => {
     expect(next.regenerated).toBe(false);
   });
 
-  it('setPhotos keeps done analyses of surviving photos and drops the rest', () => {
+  it('setPhotos keeps active and done analyses of surviving photos and drops the rest', () => {
     const start: SessionState = {
       ...synthesizedState(),
       profileName: 'My style',
@@ -66,7 +66,7 @@ describe('sessionReducer', () => {
       },
     };
     const next = sessionReducer(start, { type: 'setPhotos', photos: [makePhoto('p1'), makePhoto('p3'), makePhoto('p4'), makePhoto('p5')] });
-    expect(Object.keys(next.analyses)).toEqual(['p1']);
+    expect(Object.keys(next.analyses)).toEqual(['p1', 'p4']);
     expect(next.analyses.p1?.state).toBe('done');
     expect(next.synthesis).toEqual({ status: 'idle' });
     expect(next.selectedThemeIds).toEqual([]);
@@ -76,7 +76,8 @@ describe('sessionReducer', () => {
 
   it('synthesized selects every theme and clears annotations and profile', () => {
     const start = { ...analyzedState(), annotations: { p1: { status: 'error' as const, message: 'x' } } };
-    const next = sessionReducer(start, { type: 'synthesized', data: synthesisFixture, meta: metaFixture, discarded: 2 });
+    const pending = sessionReducer(start, { type: 'synthesisPending', requestId: 'current' });
+    const next = sessionReducer(pending, { type: 'synthesized', requestId: 'current', data: synthesisFixture, meta: metaFixture, discarded: 2 });
     expect(next.selectedThemeIds).toEqual(['rule-of-thirds', 'deep-focus']);
     expect(next.selectedGenres).toEqual(['landscape']);
     expect(next.annotations).toEqual({});
@@ -93,7 +94,8 @@ describe('sessionReducer', () => {
 
   it('toggleGenre toggles in synthesis order and clears the profile', () => {
     const two = { ...synthesisFixture, genreSettings: [...synthesisFixture.genreSettings, { genre: 'night', source: 'estimate' as const }] };
-    let s: SessionState = sessionReducer(analyzedState(), { type: 'synthesized', data: two, meta: metaFixture, discarded: 0 });
+    const pending = sessionReducer(analyzedState(), { type: 'synthesisPending', requestId: 'current' });
+    let s: SessionState = sessionReducer(pending, { type: 'synthesized', requestId: 'current', data: two, meta: metaFixture, discarded: 0 });
     expect(s.selectedGenres).toEqual(['landscape', 'night']);
     s = { ...s, profile: { id: 'x' } as SessionState['profile'] };
     s = sessionReducer(s, { type: 'toggleGenre', genre: 'landscape' });
@@ -129,9 +131,9 @@ describe('sessionReducer', () => {
   it('a failed regenerate restores the previous summary with a notice', () => {
     const start = synthesizedState();
     const prev = start.synthesis.status === 'done' ? start.synthesis.data : synthesisFixture;
-    let s = sessionReducer({ ...start, regenerated: true }, { type: 'synthesisPending' });
+    let s = sessionReducer({ ...start, regenerated: true }, { type: 'synthesisPending', requestId: 'current' });
     expect(s.synthesis.status).toBe('pending');
-    s = sessionReducer(s, { type: 'synthesisFailed', message: 'boom' });
+    s = sessionReducer(s, { type: 'synthesisFailed', requestId: 'current', message: 'boom' });
     expect(s.synthesis.status).toBe('done');
     if (s.synthesis.status !== 'done') throw new Error('unreachable');
     expect(s.synthesis.data).toBe(prev);
@@ -140,8 +142,8 @@ describe('sessionReducer', () => {
   });
 
   it('a failed first synthesis is still an error', () => {
-    let s = sessionReducer(analyzedState(), { type: 'synthesisPending' });
-    s = sessionReducer(s, { type: 'synthesisFailed', message: 'boom' });
+    let s = sessionReducer(analyzedState(), { type: 'synthesisPending', requestId: 'current' });
+    s = sessionReducer(s, { type: 'synthesisFailed', requestId: 'current', message: 'boom' });
     expect(s.synthesis).toMatchObject({ status: 'error', message: 'boom' });
   });
 
@@ -188,4 +190,13 @@ describe('SessionProvider', () => {
       expect(saved?.profileName).toBe('Saved name');
     }, { timeout: 2000 });
   });
+});
+
+it('ignores late results and errors after a different set of photos starts processing', () => {
+  const old = sessionReducer(analyzedState(), { type: 'synthesisPending', requestId: 'old' });
+  const changed = sessionReducer(old, { type: 'setPhotos', photos: [makePhoto('new1'), makePhoto('new2')] });
+  const current = sessionReducer(changed, { type: 'synthesisPending', requestId: 'new' });
+  expect(sessionReducer(current, { type: 'synthesized', requestId: 'old', data: synthesisFixture, meta: metaFixture, discarded: 0 })).toBe(current);
+  expect(sessionReducer(current, { type: 'synthesisFailed', requestId: 'old', message: 'late error' })).toBe(current);
+  expect(sessionReducer(current, { type: 'photoFailed', id: 'p1', message: 'late error' })).toBe(current);
 });

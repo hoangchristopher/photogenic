@@ -1,5 +1,5 @@
 // One coaching call per photo. Replaces PhotoGENicImport's Python /analyze endpoint: the call now
-// goes straight from the browser to OpenRouter with the user's own key (src/lib/openrouter.ts).
+// goes straight from the browser to the selected provider with the user's own key (src/lib/openrouter.ts).
 import { prepareImage } from '../lib/images';
 import { chatJSON } from '../lib/openrouter';
 import type { StyleProfile } from '../shared/style-profile';

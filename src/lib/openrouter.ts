@@ -1,9 +1,9 @@
 // Every model call goes through this file, so every call is timed, costed and logged.
 import type { CallMeta } from '../types';
 import { parseJSON, ValidationError } from './json';
-import { getSettings } from './settings';
+import { directModel, getSettings, keyProvider } from './settings';
 
-const BASE = 'https://openrouter.ai/api/v1';
+const ENDPOINT = { OpenRouter: 'https://openrouter.ai/api/v1', OpenAI: 'https://api.openai.com/v1' };
 export const TIMEOUT_MS = 30_000;
 export const STRICT_RETRY =
   '\n\nIMPORTANT: Your previous answer could not be used. Reply with ONLY one JSON object that matches the schema exactly. No markdown, no commentary.';
@@ -62,7 +62,8 @@ export function getCostLog(): CostEntry[] {
   return log;
 }
 
-export function sessionTotal(entries: CostEntry[] = log): number {
+export function sessionTotal(entries: CostEntry[] = log): number | null {
+  if (entries.some((e) => e.cost === null)) return null;
   return entries.reduce((sum, e) => sum + (e.cost ?? 0), 0);
 }
 
@@ -92,7 +93,7 @@ export function getKey(): string {
 }
 
 export function hasKey(): boolean {
-  return getKey() !== '';
+  return keyProvider(getKey()) !== null;
 }
 
 // ---- Requests --------------------------------------------------------------------
@@ -112,10 +113,20 @@ interface OpenRouterReply {
   choices?: Array<{ message?: { content?: string | null } }>;
 }
 
-async function chatOnce(req: ChatRequest, extraSystem: string): Promise<{ text: string; meta: CallMeta }> {
+function requestSettings() {
   const key = getKey();
-  if (!key) throw new ApiError('No OpenRouter key yet. Open ⚙ Settings and paste your key.', 'nokey');
-  const { model } = getSettings();
+  if (!key) throw new ApiError('No API key yet. Open ⚙ Settings and paste your key.', 'nokey');
+  const provider = keyProvider(key);
+  if (!provider) throw new ApiError('Enter an OpenRouter key (sk-or-…) or an OpenAI project key (sk-proj-…) in Settings.', 'auth');
+  const configured = getSettings().model;
+  const direct = provider === 'OpenAI';
+  const model = direct ? directModel(configured) : configured;
+  if (direct && model.includes('/')) throw new ApiError('Choose an OpenAI vision model in Settings.', 'model');
+  return { key, provider, model };
+}
+
+async function chatOnce(req: ChatRequest, extraSystem: string, settings: ReturnType<typeof requestSettings>): Promise<{ text: string; meta: CallMeta }> {
+  const { key, provider, model } = settings;
   const controller = new AbortController();
   const timeoutMs = req.timeoutMs ?? TIMEOUT_MS;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -124,15 +135,15 @@ async function chatOnce(req: ChatRequest, extraSystem: string): Promise<{ text: 
   let response: Response;
   let data: OpenRouterReply;
   try {
-    response = await fetch(`${BASE}/chat/completions`, {
+    response = await fetch(`${ENDPOINT[provider]}/chat/completions`, {
       method: 'POST',
       signal: controller.signal,
+      redirect: 'error',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
       body: JSON.stringify({
         model,
-        temperature: 0.2,
+        ...(provider === 'OpenAI' ? {} : { temperature: 0.2, usage: { include: true } }),
         response_format: { type: 'json_object' },
-        usage: { include: true },
         messages: [
           { role: 'system', content: req.system + extraSystem },
           { role: 'user', content: req.user },
@@ -144,24 +155,24 @@ async function chatOnce(req: ChatRequest, extraSystem: string): Promise<{ text: 
     if (controller.signal.aborted) {
       throw new ApiError(`The AI took too long to answer (over ${Math.round(timeoutMs / 1000)} seconds).`, 'timeout');
     }
-    throw new ApiError('Could not reach OpenRouter. Check your connection and try again.', 'network');
+    throw new ApiError(`Could not reach ${provider}. Check your connection and try again.`, 'network');
   } finally {
     clearTimeout(timer);
   }
 
   const ms = Math.round(performance.now() - started);
   if (!response.ok) {
-    const msg = data.error?.message || response.statusText || `HTTP ${response.status}`;
-    if (response.status === 401) throw new ApiError(`OpenRouter rejected the key (${msg}). Check it in ⚙ Settings.`, 'auth');
+    const msg = data.error?.message?.replace(/sk-[a-zA-Z0-9_-]+/g, '[redacted]') || response.statusText || `HTTP ${response.status}`;
+    if (response.status === 401) throw new ApiError(`${provider} rejected the key. Check it in Settings.`, 'auth');
     if (response.status === 402) throw new ApiError(`This key is out of credit (${msg}).`, 'credit');
     if (response.status === 429) throw new ApiError(`Too many requests right now (${msg}). Wait a moment and retry.`, 'rate');
     if (response.status === 404 || (
       (response.status === 400 || response.status === 422) &&
       /invalid model|not a valid model|model (?:not found|is unavailable)|no endpoints found/i.test(msg)
     )) {
-      throw new ApiError(`OpenRouter couldn't use ${model}. ${msg}`, 'model');
+      throw new ApiError(`${provider} couldn't use ${model}. ${msg}`, 'model');
     }
-    throw new ApiError(`OpenRouter error: ${msg}`, 'server');
+    throw new ApiError(`${provider} error: ${msg}`, 'server');
   }
 
   const usage = data.usage ?? {};
@@ -181,9 +192,10 @@ async function chatOnce(req: ChatRequest, extraSystem: string): Promise<{ text: 
 
 /** JSON call with one automatic stricter retry. `validate` may throw ValidationError to trigger the retry. */
 export async function chatJSON<T>(req: ChatRequest, validate: (raw: unknown) => T): Promise<{ value: T; meta: CallMeta }> {
+  const settings = requestSettings();
   let lastText = '';
   for (let attempt = 0; attempt < 2; attempt++) {
-    const reply = await chatOnce(req, attempt === 0 ? '' : STRICT_RETRY);
+    const reply = await chatOnce(req, attempt === 0 ? '' : STRICT_RETRY, settings);
     lastText = reply.text;
     try {
       return { value: validate(parseJSON(reply.text)), meta: reply.meta };

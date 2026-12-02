@@ -63,7 +63,7 @@ it('shows the raw answer and a retry when synthesis cannot be read', async () =>
 it('shows one key panel, not "not enough photos", when every photo fails with a rejected key', async () => {
   vi.mocked(analyzePhoto).mockRejectedValue(new ApiError('OpenRouter rejected the key (nope).', 'auth'));
   const { state } = renderWithSession(<Analyzing />, twoPhotos());
-  expect(await screen.findByText("Your OpenRouter key isn't working")).toBeInTheDocument();
+  expect(await screen.findByText("Your API key isn't working")).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Open settings' })).toBeInTheDocument();
   expect(screen.queryByText('Not enough photos analyzed')).not.toBeInTheDocument();
 
