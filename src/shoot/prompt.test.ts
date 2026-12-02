@@ -85,6 +85,39 @@ describe('look checks in the prompt', () => {
     expect(text).toContain('never invent a problem');
     expect(text.indexOf('- checks:')).toBeLessThan(text.indexOf('CHOSEN STYLE'));
   });
+
+  it('checks the shot before choosing a move, and holds when the shot already works', () => {
+    const text = coachSystem(profile());
+    expect(text.indexOf('- checks: write this first')).toBeGreaterThan(text.indexOf(COACH_FORMAT_MARKER));
+    expect(text.indexOf('- checks:')).toBeLessThan(text.indexOf('- direction:'));
+    expect(text).toContain('{"works": true or false,');
+    expect(text).toContain('A theme that is there but could be stronger is showing: true.');
+    expect(text).toContain('When works is true, use hold');
+    expect(text).toContain('Also use hold when the shot works, even if a small change could polish it.');
+  });
+
+  it('asks for a level check that leaves room for tilted styles, and fixes a tilt first', () => {
+    const text = coachSystem(profile());
+    expect(text).toContain('"level": "ok", "tilted", or null');
+    expect(text).toContain('"low_side": "left" or "right"');
+    expect(text).toContain("the style doesn't use tilted frames");
+    expect(text).toContain('leveling then comes\n  first: use hold for direction');
+  });
+
+  it("explains the phone's measurements as evidence and keeps suggestions within the lens", () => {
+    const text = coachSystem(profile());
+    expect(text).toContain('handheld shake risk');
+    expect(text).toContain('not as verdicts');
+    expect(text).toContain("the lens in the metadata can't reach");
+  });
+
+  it('makes the focus and level checks follow what the phone measured', () => {
+    const text = coachSystem(profile());
+    expect(text).toContain('focus measured on the full-size photo');
+    expect(text).toContain('whether the frame is level');
+    expect(text).toContain('your focus or level check must agree with it');
+    expect(text).toContain('cuts the person at a joint');
+  });
 });
 
 describe('coachUser', () => {

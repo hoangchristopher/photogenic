@@ -9,8 +9,12 @@ import { ApiError } from '../lib/openrouter';
 import { navigate } from '../lib/router';
 import { coachPhoto, hashFile, PhotoOpenError } from '../shoot/coach';
 import { readCameraSettings, settingsSummary, type CameraSettings } from '../shoot/exif';
-import { lookVerdict, TITLES, type Guidance } from '../shoot/guidance';
+import { exposureSummary } from '../shoot/exposure';
+import { instructionText, instructionTitle, isLeveling, lookVerdict, type Guidance } from '../shoot/guidance';
+import { FOCUS_KEY, FRAMING_KEY, LEVEL_KEY, measuredFix, measureShot, withMeasuredLevel, type Measured } from '../shoot/measure';
+import { GoodVisual, MeasuredVisual } from '../shoot/MeasuredVisual';
 import { Glyph, Instruction, LOOK_EXPLAINER, LookList, PhotoButton, photoLabel, Sheet, SubjectTip, Visual } from '../shoot/parts';
+import { preloadPose } from '../shoot/pose';
 import '../shoot/shoot.css';
 import { useSession } from '../state/session';
 import type { CallMeta } from '../types';
@@ -21,7 +25,7 @@ const LOOK_NOTE_KEY = 'photogenic-shoot-look-note';
 const offKey = (profileId: string) => `photogenic-shoot-off:${profileId}`;
 const TRY_AGAIN = 'Try again (may cost another request)';
 
-interface Shot { id: string; file: File; url: string; settings: CameraSettings }
+interface Shot { id: string; file: File; url: string; settings: CameraSettings; measured: Measured | null }
 type Record_ = { status: 'done'; guidance: Guidance; meta: CallMeta } | { status: 'uncertain' };
 interface Problem { title: string; text: string; action: 'settings' | 'credit' | 'retry' | 'retry-cost' | null }
 
@@ -76,9 +80,13 @@ export function Shoot() {
   useEffect(() => write(VIEW_KEY, view), [view]);
   useEffect(() => write(AUTO_KEY, auto ? 'on' : 'off'), [auto]);
   useEffect(() => () => { if (shot) URL.revokeObjectURL(shot.url); }, [shot]);
+  // Fetch the person finder while the user lines up the first shot, so that shot doesn't wait for it.
+  useEffect(() => preloadPose(), []);
 
   const activeThemes = profile ? profile.themes.filter((t) => !off.includes(t.id)) : [];
-  const verdict = result ? lookVerdict(result.guidance, activeThemes) : null;
+  // The coach's answer, with its level check replaced by the phone's measurement when there is one.
+  const guidance = result ? withMeasuredLevel(result.guidance, shot?.measured ?? null) : null;
+  const verdict = guidance ? lookVerdict(guidance, activeThemes) : null;
 
   // The one-time explainer appears with the first look checklist, and never again.
   useEffect(() => {
@@ -136,8 +144,10 @@ export function Shoot() {
     try {
       let next: Shot;
       try {
-        const [id, settings] = await Promise.all([hashFile(file), readCameraSettings(file)]);
-        next = { id, file, url: URL.createObjectURL(file), settings };
+        // What the phone measured (brightness, focus at full size, framing) travels with the camera
+        // settings as evidence for the coach.
+        const [id, settings, measured] = await Promise.all([hashFile(file), readCameraSettings(file), measureShot(file)]);
+        next = { id, file, url: URL.createObjectURL(file), settings: { ...settings, ...measured.settings }, measured: measured.measured };
       } catch (err) {
         // Keep the previous photo on screen (spec 5); no Retry, it would coach the old shot.
         setResult(null);
@@ -165,14 +175,22 @@ export function Shoot() {
   const label = photoLabel(gear);
   let stage;
   const isLiked = shot ? liked.has(shot.id) : false;
-  if (result && !busy && shot) {
-    const g = result.guidance;
-    // Calm layout when the shot has the user's look, or they said they like it: the move becomes optional.
-    const calm = isLiked || !!verdict?.hasLook;
+  // A problem the phone measured on the shot (missed focus, a tilted frame, an edge cutting the person at a joint).
+  const fix = shot ? measuredFix(shot.measured, shot.settings) : null;
+  // What to say first: a missed focus, then leveling, then a crop, then the coach's move.
+  const first = guidance && fix && (fix.kind !== 'crop' || !isLeveling(guidance)) ? fix : null;
+  // Calm when the shot has the user's look and nothing measured says otherwise, or they like it.
+  const calm = isLiked || (!!verdict?.hasLook && !fix);
+  const title = (g: Guidance) => (isLiked ? 'Your call, and it counts.' : calm ? 'This one has your look.' : first?.title ?? instructionTitle(g));
+  // The photo itself takes the diagram's place: with what passed marked on a good shot, or with the
+  // measured problem marked. Map and Easy only switch the diagram, so they go away with it.
+  const photoView = !!shot && (calm ? <GoodVisual url={shot.url} measured={shot.measured} /> : first && shot.measured ? <MeasuredVisual url={shot.url} measured={shot.measured} fix={first} /> : null);
+  if (result && guidance && !busy && shot) {
+    const g = guidance;
     const look = verdict && <LookList verdict={verdict} />;
-    const optional = g.direction !== 'hold' && (
-      <p className="optional">Want to try one more? <strong>{TITLES[g.direction]}</strong> {g.reason}</p>
-    );
+    const optional = first
+      ? <p className="optional">Want to try one more? <strong>{first.title}</strong> {first.text}</p>
+      : (g.direction !== 'hold' || isLeveling(g)) && <p className="optional">Want to try one more? <strong>{instructionTitle(g)}</strong> {instructionText(g)}</p>;
     stage = (
       <div className="stage-grid">
         <Instruction
@@ -184,13 +202,13 @@ export function Shoot() {
               )}
             </span>
           }
-          title={isLiked ? 'Your call, and it counts.' : calm ? 'This one has your look.' : TITLES[g.direction]}
-          text={calm ? undefined : g.reason}
+          title={title(g)}
+          text={calm ? undefined : first?.text ?? instructionText(g)}
           extra={<>{look}{calm && optional}</>}
         />
         {/* The diagram column gives up space for the tip and the one-time note, so the left side fits. */}
-        <Visual guidance={g} view={view} footer={<>
-          {!calm && <SubjectTip guidance={g} />}
+        <Visual guidance={g} view={view} measured={photoView || undefined} footer={<>
+          {!calm && !first && !isLeveling(g) && <SubjectTip guidance={g} />}
           {showLookNote && <p className="look-explainer">{LOOK_EXPLAINER}</p>}
         </>} />
       </div>
@@ -207,7 +225,7 @@ export function Shoot() {
         </Instruction>
       );
     } else if (busy) {
-      instruction = <Instruction title="Looking at your shot…" text="Checking composition and light against your style." />;
+      instruction = <Instruction title="Looking at your shot…" text="Checking focus, exposure, level, and your themes." />;
     } else {
       instruction = (
         <Instruction title="Shot added." text="Get one move for the next shot.">
@@ -251,7 +269,7 @@ export function Shoot() {
           <button type="button" className="tool round" aria-label="Back" onClick={() => navigate('/saved')}><span aria-hidden="true">←</span></button>
           <button type="button" className="tool" onClick={() => setSheet('shot')}><Glyph name="photo" /><span>Last Shot</span></button>
         </div>
-        {result && !busy ? (
+        {result && !busy && !photoView ? (
           <div className="segmented" role="group" aria-label="Guidance view">
             {(['map', 'easy'] as const).map((v) => (
               <button type="button" key={v} aria-pressed={view === v} onClick={() => setView(v)}>{v === 'map' ? 'Map' : 'Easy'}</button>
@@ -272,16 +290,20 @@ export function Shoot() {
               <img src={shot.url} alt="Your last shot" className="w-full rounded-xl" />
               <div className="space-y-2 text-sm">
                 <p className="eyebrow">{result ? <AiTag /> : busy ? 'Looking at it…' : 'Not coached yet'}</p>
-                <h3 className="text-lg font-bold">{result ? (isLiked ? 'Your call, and it counts.' : verdict?.hasLook ? 'This one has your look.' : TITLES[result.guidance.direction]) : 'No suggestion yet.'}</h3>
-                {result && <p>{verdict?.hasLook || isLiked ? `Optional: ${TITLES[result.guidance.direction]} ` : ''}{result.guidance.reason}</p>}
+                <h3 className="text-lg font-bold">{guidance ? title(guidance) : 'No suggestion yet.'}</h3>
+                {guidance && <p>{calm ? `Optional: ${first ? `${first.title} ${first.text}` : `${instructionTitle(guidance)} ${instructionText(guidance)}`}` : first?.text ?? instructionText(guidance)}</p>}
                 {verdict && <LookList verdict={verdict} />}
                 {result && <p className="hint">Written by AI ({result.meta.model.split('/').pop()}) · {secs(result.meta.ms)} · {money(result.meta.cost)}. It can be wrong.</p>}
                 {settingsSummary(shot.settings) && <p className="text-muted">{settingsSummary(shot.settings)}{shot.settings.Lens || shot.settings.Camera ? ` · ${shot.settings.Lens || shot.settings.Camera}` : ''}</p>}
+                {exposureSummary(shot.settings) && <p className="text-muted">Measured on this phone: {exposureSummary(shot.settings)}</p>}
+                {shot.settings[FOCUS_KEY] && <p className="text-muted">Focus, checked at full size: {shot.settings[FOCUS_KEY]}</p>}
+                {shot.settings[LEVEL_KEY] && <p className="text-muted">Level, measured from straight edges: {shot.settings[LEVEL_KEY]}</p>}
+                {shot.settings[FRAMING_KEY] && <p className="text-muted">Framing: {shot.settings[FRAMING_KEY]}</p>}
                 {!result && !busy && (!problem || problem.action === 'settings' || problem.action === 'credit') && (
                   <button type="button" className="button prominent" onClick={() => { setSheet(null); void coach(shot); }}>Get Guidance</button>
                 )}
                 {result && <p className="hint">{LOOK_EXPLAINER}</p>}
-                <p className="hint">The original stays on this phone. Coaching sends a smaller copy and its camera settings, never its location.</p>
+                <p className="hint">The original stays on this phone. Coaching sends a smaller copy, its camera settings and what was measured here (brightness, focus, level, framing), never its location.</p>
               </div>
             </div>
           ) : (

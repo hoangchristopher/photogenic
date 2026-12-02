@@ -6,6 +6,7 @@ import { ApiError } from '../lib/openrouter';
 import { buildProfile } from '../lib/profile';
 import { coachPhoto, hashFile, PhotoOpenError } from '../shoot/coach';
 import { readGuidance } from '../shoot/guidance';
+import { measuredSettings, measureShot, type Measured } from '../shoot/measure';
 import type { SessionState } from '../state/session';
 import { synthesisFixture, synthesizedState } from '../test/fixtures';
 import { renderWithSession } from '../test/utils';
@@ -17,6 +18,11 @@ vi.mock('../shoot/coach', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../shoot/coach')>()),
   coachPhoto: vi.fn(),
   hashFile: vi.fn(),
+}));
+// The browser here can't decode photos; the tests say what the phone measured instead.
+vi.mock('../shoot/measure', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../shoot/measure')>()),
+  measureShot: vi.fn(),
 }));
 
 const meta = { model: 'google/gemini-3.1-flash-lite', ms: 900, cost: 0.0012 };
@@ -34,6 +40,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   resetCoachedForTests();
   vi.mocked(hashFile).mockImplementation(async (f) => (f as File).name);
+  vi.mocked(measureShot).mockResolvedValue({ measured: null, settings: {} });
   URL.createObjectURL = vi.fn(() => 'blob:shot');
   URL.revokeObjectURL = vi.fn();
   window.location.hash = '#/shoot';
@@ -285,6 +292,19 @@ describe('your look', () => {
     expect(screen.getByRole('checkbox', { name: 'Deep focus' })).not.toBeChecked();
   });
 
+  it('calls a shot that works your look even if the coach is strict about one theme', async () => {
+    const strict = {
+      guidance: readGuidance({ direction: 'left', reason: 'Center her on the road.', move: { distance_m: 0.5 },
+        checks: { works: true, focus: 'ok', exposure: 'ok', level: 'ok', themes: [{ id: 'rule-of-thirds', showing: false }, { id: 'deep-focus', showing: true }] } }),
+      meta,
+    };
+    vi.mocked(coachPhoto).mockResolvedValue(strict);
+    renderWithSession(<Shoot />, both());
+    await userEvent.upload(screen.getByLabelText('Add Photo'), photo());
+    expect(await screen.findByRole('heading', { name: 'This one has your look.' })).toBeInTheDocument();
+    expect(screen.getByText(/Want to try one more\?/)).toHaveTextContent('Want to try one more? Move a little left. Center her on the road.');
+  });
+
   it('works as before when the coach sends no checks', async () => {
     vi.mocked(coachPhoto).mockResolvedValue(left());
     renderWithSession(<Shoot />, both());
@@ -292,5 +312,174 @@ describe('your look', () => {
     expect(await screen.findByRole('heading', { name: 'Move a little left.' })).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Your look in this shot' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'I like this one' })).toBeInTheDocument();
+  });
+});
+
+describe('level', () => {
+  const tilted = (direction: string) => ({
+    guidance: readGuidance({
+      direction, reason: 'The sea leans down to the right.',
+      checks: { focus: 'ok', exposure: 'ok', level: 'tilted', horizon: { low_side: 'right', angle_deg: 2 }, themes: [{ id: 'rule-of-thirds', showing: true }] },
+    }),
+    meta,
+  });
+
+  it('asks to level the camera, drawn as which way to turn, in Map and Easy', async () => {
+    vi.mocked(coachPhoto).mockResolvedValue(tilted('hold'));
+    renderWithSession(<Shoot />, withProfile());
+    await userEvent.upload(screen.getByLabelText('Add Photo'), photo());
+    expect(await screen.findByRole('heading', { name: 'Level the camera.' })).toBeInTheDocument();
+    expect(screen.getByText('The sea leans down to the right.')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Turn the camera clockwise ≈ 2°. Estimated from your last shot.' })).toBeInTheDocument();
+    expect(screen.queryByText('This one has your look.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Not quite level. On purpose?')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Easy' }));
+    expect(screen.getByRole('img', { name: 'Turn the camera clockwise ≈ 2°. Estimated from your last shot.' })).toHaveClass('easy');
+  });
+
+  it('levels first when the coach named a move anyway, and leaves out the move and subject tip', async () => {
+    vi.mocked(coachPhoto).mockResolvedValue({
+      guidance: readGuidance({
+        direction: 'left', reason: 'Moving left will straighten the stairs.', move: { distance_m: 0.8 },
+        subject: { say: 'Please stand in the middle of the path.' },
+        checks: { focus: 'ok', exposure: 'ok', level: 'tilted', horizon: { low_side: 'left', angle_deg: 3 }, themes: [] },
+      }),
+      meta,
+    });
+    renderWithSession(<Shoot />, withProfile());
+    await userEvent.upload(screen.getByLabelText('Add Photo'), photo());
+    expect(await screen.findByRole('heading', { name: 'Level the camera.' })).toBeInTheDocument();
+    expect(screen.getByText('Turn the camera counterclockwise ≈ 3°.')).toBeInTheDocument();
+    expect(screen.queryByText('Moving left will straighten the stairs.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/middle of the path/)).not.toBeInTheDocument();
+  });
+});
+
+describe('measured on the phone', () => {
+  const measured = (over: Partial<Measured> = {}): Measured => ({
+    width: 6000, height: 4000, personFound: true, head: { x: 2800, y: 900, w: 300, h: 300 },
+    sharpness: { sharpest: { score: 0.25, x: 0.8, y: 0.8 }, subject: 0.3 }, tilt: null, crop: [], ...over,
+  });
+  const measure = (m: Measured) => vi.mocked(measureShot).mockResolvedValue({ measured: m, settings: measuredSettings(m) });
+  const missedFocus = measured({ sharpness: { sharpest: { score: 0.25, x: 0.8, y: 0.8 }, subject: 0.65 } });
+  const atKnees = measured({ crop: [{ joint: 'knees', edge: 'bottom', at: { x: 0.5, y: 1 } }] });
+  const posts = [{ x1: 0.29, y1: 0.27, x2: 0.27, y2: 0.69, length: 430 }, { x1: 0.83, y1: 0.31, x2: 0.8, y2: 0.81, length: 510 }];
+  const tilted = (degrees: number) => ({ degrees, sd: 0.2, lines: posts });
+  const works = (direction = 'hold', level: 'ok' | 'tilted' = 'ok') => ({
+    guidance: readGuidance({
+      direction, reason: 'Clear the tree from behind her head.', subject: { say: 'Look toward the light.' },
+      checks: { works: true, focus: 'ok', exposure: 'ok', level, ...(level === 'tilted' ? { horizon: { low_side: 'left', angle_deg: 3 } } : {}), themes: [{ id: 'rule-of-thirds', showing: true }] },
+    }),
+    meta,
+  });
+
+  it('puts a missed focus ahead of the coach, even when the coach liked the shot, and marks it on the photo', async () => {
+    measure(missedFocus);
+    vi.mocked(coachPhoto).mockResolvedValue(works('left'));
+    renderWithSession(<Shoot />, withProfile());
+    await userEvent.upload(screen.getByLabelText('Add Photo'), photo());
+    expect(await screen.findByRole('heading', { name: 'Refocus on the face.' })).toBeInTheDocument();
+    expect(screen.getByText('Focus landed on the lower right, not the face. Put the focus point on their eyes.')).toBeInTheDocument();
+    expect(screen.getByText('Face: soft')).toBeInTheDocument();
+    expect(screen.getByText('Sharpest spot')).toBeInTheDocument();
+    expect(screen.queryByText(/Look toward the light/)).not.toBeInTheDocument();
+    // The coach is told, as evidence.
+    expect(vi.mocked(coachPhoto).mock.calls[0][1]['Measured focus (full size)']).toBe('the face is clearly softer than the lower right, so focus missed the person');
+  });
+
+  it('says when a frame edge cuts the person at a joint, ahead of the coach’s move', async () => {
+    measure(atKnees);
+    vi.mocked(coachPhoto).mockResolvedValue(left());
+    renderWithSession(<Shoot />, withProfile());
+    await userEvent.upload(screen.getByLabelText('Add Photo'), photo());
+    expect(await screen.findByRole('heading', { name: 'Don’t crop at the knees.' })).toBeInTheDocument();
+    expect(screen.getByText('The bottom edge cuts them at the knees. Step back to show their feet, or come closer and crop mid-thigh.')).toBeInTheDocument();
+    expect(screen.getByText('Cuts them at the knees')).toBeInTheDocument();
+  });
+
+  it('levels a tilted frame before fixing the crop', async () => {
+    measure(atKnees);
+    vi.mocked(coachPhoto).mockResolvedValue(works('hold', 'tilted'));
+    renderWithSession(<Shoot />, withProfile());
+    await userEvent.upload(screen.getByLabelText('Add Photo'), photo());
+    expect(await screen.findByRole('heading', { name: 'Level the camera.' })).toBeInTheDocument();
+  });
+
+  it('measures a tilted frame the coach called level, and draws the leaning edges on the photo', async () => {
+    measure(measured({ tilt: tilted(2.4) }));
+    vi.mocked(coachPhoto).mockResolvedValue(works('left'));
+    renderWithSession(<Shoot />, withProfile());
+    await userEvent.upload(screen.getByLabelText('Add Photo'), photo());
+    expect(await screen.findByRole('heading', { name: 'Level the camera.' })).toBeInTheDocument();
+    expect(screen.getByText('Upright edges in your shot lean ≈ 2°. Turn the camera clockwise ≈ 2°.')).toBeInTheDocument();
+    expect(screen.getByText('Your edges')).toBeInTheDocument();
+    expect(screen.getByText('Turn clockwise ≈ 2°')).toBeInTheDocument();
+    expect(document.querySelectorAll('.lean .leaning')).toHaveLength(2);
+    expect(vi.mocked(coachPhoto).mock.calls[0][1]['Measured level']).toBe('tilted: upright edges lean ≈ 2°, the horizon sits low on the right');
+    await userEvent.click(screen.getByRole('button', { name: 'Last Shot' }));
+    expect(screen.getByText('Level, measured from straight edges: tilted: upright edges lean ≈ 2°, the horizon sits low on the right')).toBeInTheDocument();
+  });
+
+  it('overrules a coach that calls a measured-level frame tilted', async () => {
+    measure({ ...atKnees, tilt: tilted(0.3) });
+    vi.mocked(coachPhoto).mockResolvedValue(works('hold', 'tilted'));
+    renderWithSession(<Shoot />, withProfile());
+    await userEvent.upload(screen.getByLabelText('Add Photo'), photo());
+    expect(await screen.findByRole('heading', { name: 'Don’t crop at the knees.' })).toBeInTheDocument();
+  });
+
+  it('keeps a liked shot calm and offers the measured fix as optional', async () => {
+    measure(atKnees);
+    vi.mocked(coachPhoto).mockResolvedValue(works());
+    renderWithSession(<Shoot />, withProfile());
+    await userEvent.upload(screen.getByLabelText('Add Photo'), photo());
+    await userEvent.click(await screen.findByRole('button', { name: 'I like this one' }));
+    expect(screen.getByRole('heading', { name: 'Your call, and it counts.' })).toBeInTheDocument();
+    expect(screen.getByText(/Want to try one more\?/)).toHaveTextContent('Want to try one more? Don’t crop at the knees. The bottom edge cuts them at the knees.');
+  });
+
+  it('shows a good shot as the photo with what passed marked, instead of a move diagram', async () => {
+    measure(measured({ tilt: { degrees: 0.4, sd: 0.2, lines: posts } }));
+    vi.mocked(coachPhoto).mockResolvedValue(works('left'));
+    renderWithSession(<Shoot />, withProfile());
+    await userEvent.upload(screen.getByLabelText('Add Photo'), photo());
+    expect(await screen.findByRole('heading', { name: 'This one has your look.' })).toBeInTheDocument();
+    const key = screen.getByRole('list', { name: 'Measured on this shot' });
+    expect(within(key).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Measured', 'Face: sharp', 'Level', 'No joint cut']);
+    expect(document.querySelectorAll('.face.is-good, .lean .straight')).toHaveLength(3);
+    // The coach's optional move stays a line of text; the diagram and its Map/Easy switch go.
+    expect(screen.getByText(/Want to try one more\?/)).toHaveTextContent('Want to try one more? Move a little left.');
+    expect(screen.queryByRole('img', { name: /^Top view/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Easy' })).not.toBeInTheDocument();
+  });
+
+  it('marks only what passed on a liked shot, not the measured problem', async () => {
+    measure(atKnees);
+    vi.mocked(coachPhoto).mockResolvedValue(works());
+    renderWithSession(<Shoot />, withProfile());
+    await userEvent.upload(screen.getByLabelText('Add Photo'), photo());
+    await userEvent.click(await screen.findByRole('button', { name: 'I like this one' }));
+    expect(within(screen.getByRole('list', { name: 'Measured on this shot' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Measured', 'Face: sharp']);
+    expect(screen.queryByText('Cuts them at the knees')).not.toBeInTheDocument();
+  });
+
+  it('shows just the photo for a good shot nothing could be measured on', async () => {
+    vi.mocked(coachPhoto).mockResolvedValue(works());
+    renderWithSession(<Shoot />, withProfile());
+    await userEvent.upload(screen.getByLabelText('Add Photo'), photo());
+    expect(await screen.findByRole('heading', { name: 'This one has your look.' })).toBeInTheDocument();
+    expect(document.querySelector('.measured img.plain')).toHaveAttribute('alt', 'Your last shot');
+    expect(screen.queryByRole('list', { name: 'Measured on this shot' })).not.toBeInTheDocument();
+  });
+
+  it('calls the shot your look when the coach liked it and nothing measured says otherwise', async () => {
+    measure(measured());
+    vi.mocked(coachPhoto).mockResolvedValue(works());
+    renderWithSession(<Shoot />, withProfile());
+    await userEvent.upload(screen.getByLabelText('Add Photo'), photo());
+    expect(await screen.findByRole('heading', { name: 'This one has your look.' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Last Shot' }));
+    expect(screen.getByText('Focus, checked at full size: the face is sharp')).toBeInTheDocument();
+    expect(screen.getByText('Framing: no frame edge cuts the person at a joint')).toBeInTheDocument();
   });
 });

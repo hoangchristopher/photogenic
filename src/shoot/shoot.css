@@ -100,6 +100,63 @@
 .shoot .easy svg{width:min(150px,30cqi,60cqb);aspect-ratio:1;fill:none;stroke:currentColor;stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
 .shoot .easy .amount{font-size:var(--title2);font-weight:700}
 
+/* Level: the frame from behind the camera, its tilted horizon, the level line, and which way to turn */
+.shoot .level{position:absolute;inset:0;display:grid;grid-template-rows:minmax(0,1fr) auto;gap:8px}
+.shoot .level svg{width:100%;height:100%;min-height:0;overflow:visible}
+.shoot .level svg *{vector-effect:non-scaling-stroke}
+.shoot .level .frame{fill:var(--page);stroke:var(--ring);stroke-width:2}
+.shoot .level .target{fill:none;stroke:var(--accent);stroke-width:2;stroke-dasharray:6 6}
+.shoot .level .tilted{fill:none;stroke:var(--secondary);stroke-width:2.5;stroke-linecap:round}
+.shoot .level .turn path{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.shoot .level-key{margin:0;display:flex;flex-wrap:wrap;justify-content:center;gap:4px 18px;font-size:var(--footnote);color:var(--secondary)}
+.shoot .level-key span{display:inline-flex;align-items:center;gap:6px}
+.shoot .level-key span::before{content:"";width:18px;border-top:2.5px solid var(--secondary)}
+.shoot .level-key .key-level::before{border-top:2px dashed var(--accent)}
+.shoot .level-key .key-turn{color:var(--accent);font-weight:600}
+.shoot .level-key .key-turn::before{display:none}
+
+/* Measured: the shot itself, with the soft face and the sharpest spot, or the edge that cuts the person,
+   marked on it. White rings keep the marks visible on dark and light photos alike. */
+.shoot .measured{position:absolute;inset:0;container:measured/size;display:flex;flex-flow:row wrap;align-content:center;align-items:center;justify-content:center;gap:8px 14px}
+/* As large as fits, leaving room for the key underneath (up to two lines). */
+.shoot .measured-photo{position:relative;width:min(100cqw,calc((100cqh - 2.75rem) * var(--ratio)));aspect-ratio:var(--ratio)}
+.shoot .measured-photo img{display:block;width:100%;height:100%;border-radius:14px}
+.shoot .measured > img.plain{display:block;min-height:0;max-width:100%;max-height:100%;object-fit:contain;border-radius:14px}
+.shoot .measured .mark{position:absolute;pointer-events:none}
+.shoot .measured .face{width:max(var(--w),28px);height:max(var(--h),28px);transform:translate(-50%,-50%);border:2.5px solid var(--alert);border-radius:8px;box-shadow:0 0 0 1.5px #fff}
+.shoot .measured .spot{width:22px;height:22px;margin:-11px 0 0 -11px;border:2.5px solid var(--accent);border-radius:50%;box-shadow:0 0 0 1.5px #fff,inset 0 0 0 1.5px #fff}
+.shoot .measured .cut{background:var(--alert);box-shadow:0 0 0 1.5px #fff}
+.shoot .measured .cut.is-bottom{left:0;right:0;bottom:0;height:4px}
+.shoot .measured .cut.is-top{left:0;right:0;top:0;height:4px}
+.shoot .measured .cut.is-left{top:0;bottom:0;left:0;width:4px}
+.shoot .measured .cut.is-right{top:0;bottom:0;right:0;width:4px}
+.shoot .measured .joint{width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:var(--alert);box-shadow:0 0 0 2px #fff}
+.shoot .measured .lean{inset:0;width:100%;height:100%;overflow:hidden;border-radius:14px}
+.shoot .measured .lean line{vector-effect:non-scaling-stroke;stroke-linecap:round}
+.shoot .measured .face.is-good{border-color:var(--accent)}
+.shoot .measured .lean .straight{stroke:var(--accent);stroke-width:3;filter:drop-shadow(0 0 1.5px #fff)}
+.shoot .measured .lean .leaning{stroke:var(--alert);stroke-width:3;filter:drop-shadow(0 0 1.5px #fff)}
+/* White with a dark edge reads on leaves, sky and walls alike. */
+.shoot .measured .lean .upright{stroke:#fff;stroke-width:2;stroke-dasharray:6 5;filter:drop-shadow(0 0 1px rgba(0,0,0,.8))}
+.shoot .measured-key{flex:0 0 100%;margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;justify-content:center;gap:4px 16px;font-size:var(--footnote);color:var(--secondary)}
+.shoot .measured-key span,.shoot .measured-key li{display:inline-flex;align-items:center;gap:6px}
+.shoot .measured-key .key-measured{font-weight:600}
+.shoot .measured-key .key-face::before{content:"";width:12px;height:12px;border:2px solid var(--alert);border-radius:3px}
+.shoot .measured-key .key-spot::before{content:"";width:12px;height:12px;border:2px solid var(--accent);border-radius:50%}
+.shoot .measured-key .key-cut::before{content:"";width:18px;border-top:4px solid var(--alert)}
+.shoot .measured-key .key-leaning::before{content:"";width:18px;border-top:3px solid var(--alert)}
+.shoot .measured-key .key-upright::before{content:"";width:18px;border-top:2px dashed #fff;filter:drop-shadow(0 0 1px rgba(0,0,0,.8))}
+.shoot .measured-key .key-turn{color:var(--accent);font-weight:600}
+.shoot .measured-key .key-face.is-good::before{border-color:var(--accent)}
+.shoot .measured-key .key-straight::before{content:"";width:18px;border-top:3px solid var(--accent)}
+.shoot .measured-key .key-check::before{content:"✓";color:var(--accent);font-weight:700}
+/* Landscape phone: the space is wide and short, so the key goes beside the photo and the photo gets the
+   full height (a portrait shot at 844×340 grows from 161 to 205 px tall). */
+@container measured (min-aspect-ratio:3/2) and (max-height:20rem){
+  .shoot .measured-photo{width:min(calc(100cqw - 10rem - 14px),calc(100cqh * var(--ratio)))}
+  .shoot .measured-key{flex:0 1 auto;flex-direction:column;flex-wrap:nowrap;align-items:flex-start;max-width:10rem}
+}
+
 /* Empty state */
 .shoot .empty-state{min-height:100%;display:grid;place-content:center;justify-items:center;gap:6px;padding:8px;text-align:center}
 .shoot .empty-state .glyph{width:44px;height:44px;stroke-width:1.5;color:var(--secondary)}
@@ -144,12 +201,14 @@
 
 @media (orientation: portrait) {
   .shoot .rotate-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0; padding: 6px 12px; border-radius: 12px; background: var(--color-warn-soft); font-size: var(--footnote); }
-  .shoot .stage-grid { grid-template-columns: 1fr; grid-template-rows: auto minmax(220px, 1fr); }
-  /* Keep the map and its captions in separate rows when guidance is stacked. */
+  /* The picture takes the rest of the screen; the narrow-stage rule above would otherwise pin it at 14rem. */
+  .shoot .stage-grid { height: 100%; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(220px, 1fr); }
+  .shoot .visual { height: auto; align-self: stretch; }
+  /* Guidance: the map keeps at least 12rem, with its captions in their own rows under it, and grows into
+     any space left; when it all doesn't fit, the stage scrolls instead of squeezing the map. */
   .shoot .stage-grid:has(> .visual.scene) {
     height: auto;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto;
+    min-height: 100%;
     row-gap: 16px;
     --scene-height: auto;
     --map-min-height: 12rem;

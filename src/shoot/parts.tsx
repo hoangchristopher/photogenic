@@ -4,7 +4,8 @@ import type { ReactNode } from 'react';
 import type { Gear } from '../shared/style-profile';
 import { EasyGuidance } from './EasyGuidance';
 import { GuidanceMap } from './GuidanceMap';
-import { moveAmount, sceneFacts, subjectTip, type Guidance, type LookVerdict } from './guidance';
+import { isLeveling, moveAmount, sceneFacts, subjectTip, type Guidance, type LookVerdict } from './guidance';
+import { LevelGuidance } from './LevelGuidance';
 
 const SHAPES: Record<string, ReactNode> = {
   photo: <><rect x="3.5" y="5" width="17" height="14" rx="3" /><circle cx="9" cy="10" r="1.6" /><path d="m4.5 17.5 4.5-4.5 3.5 3 3-3.5 4 5" /></>,
@@ -48,12 +49,17 @@ export function SubjectTip({ guidance }: { guidance: Guidance }) {
   );
 }
 
-export function Visual({ guidance, view, footer }: { guidance: Guidance; view: 'map' | 'easy'; footer?: ReactNode }) {
-  const facts = sceneFacts(guidance);
+export function Visual({ guidance, view, footer, measured }: { guidance: Guidance; view: 'map' | 'easy'; footer?: ReactNode; measured?: ReactNode }) {
+  // Leveling is a turn on the spot, and a measured problem is shown on the photo itself, so the scene
+  // estimates (distance, light) don't help there.
+  const leveling = isLeveling(guidance);
+  const facts = leveling || measured ? [] : sceneFacts(guidance);
   return (
     <figure className="visual scene">
       <div className="map-area">
-        {view === 'easy' ? <EasyGuidance direction={guidance.direction} amount={moveAmount(guidance)} /> : <GuidanceMap guidance={guidance} />}
+        {measured ?? (leveling
+          ? <LevelGuidance guidance={guidance} view={view} />
+          : view === 'easy' ? <EasyGuidance direction={guidance.direction} amount={moveAmount(guidance)} /> : <GuidanceMap guidance={guidance} />)}
       </div>
       {facts.length > 0 && (
         <ul className="scene-facts" aria-label="Scene, estimated from your last shot">

@@ -38,6 +38,7 @@ Every decision made while building the app is logged in `DECISIONS.md`.
 - Prompts: `src/ai/prompts.ts` (planning) and `src/shoot/prompt.ts` (coach)
 - All OpenRouter traffic and cost logging: `src/lib/openrouter.ts`
 - Shoot coach: `src/shoot/` and `src/screens/Shoot.tsx`, ported from the teammate's PhotoGENicImport web v2 (coach logic, Map/Easy diagrams, EXIF reader).
+  It also checks that the frame is level ("Level the camera." with which way to turn), and measures each shot on the phone before coaching (`src/shoot/measure.ts`): highlights, shadows and brightness, focus at full size (`sharpness.ts`), whether the camera was level, from the straight upright edges in the shot (`tilt.ts`), and whether a frame edge cuts the person at a joint (`pose.ts`, MediaPipe Pose). A missed focus, a tilted frame or a crop at a joint is said first and marked on the photo; a good shot is shown with what passed marked instead. The measurements also go to the coach as evidence.
 - Model failures and how the UI handles them: `FAILURE_LOG.md`
 
 ## Deploy
