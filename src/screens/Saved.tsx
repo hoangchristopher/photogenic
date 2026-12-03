@@ -42,7 +42,7 @@ export function Saved() {
           Start over
         </button>
       </div>
-      <p className="hint">AI calls for this session cost {money(sessionTotal())}.</p>
+      <p className="hint">{sessionTotal() === null ? 'The provider did not report the full session cost.' : `AI calls for this session cost ${money(sessionTotal())}.`}</p>
     </div>
   );
 }

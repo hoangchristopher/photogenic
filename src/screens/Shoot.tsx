@@ -1,6 +1,8 @@
 // The on-site coach, ported from PhotoGENicImport web/v2/main.jsx. One photo in, one suggested
 // move out. The style comes from the saved session; calls go through src/lib/openrouter.ts.
 import { useEffect, useRef, useState } from 'react';
+import { defaultConcepts } from '../lib/level';
+import type { StyleProfile } from '../shared/style-profile';
 import { AiTag } from '../components/AiTag';
 import { CostBadge } from '../components/CostBadge';
 import { openSettings } from '../lib/events';
@@ -38,7 +40,7 @@ const write = (key: string, value: string) => { try { localStorage.setItem(key, 
 function problemFor(err: unknown): { problem: Problem; uncertain: boolean } {
   if (err instanceof PhotoOpenError) return { problem: { title: 'Couldn’t use this photo.', text: err.message, action: null }, uncertain: false };
   if (err instanceof ApiError) {
-    if (err.kind === 'nokey' || err.kind === 'auth') return { problem: { title: 'Your OpenRouter key needs attention.', text: err.message, action: 'settings' }, uncertain: false };
+    if (err.kind === 'nokey' || err.kind === 'auth') return { problem: { title: 'Your API key needs attention.', text: err.message, action: 'settings' }, uncertain: false };
     if (err.kind === 'model') return { problem: { title: 'The selected model is unavailable.', text: err.message, action: 'settings' }, uncertain: false };
     if (err.kind === 'credit') return { problem: { title: 'Out of credit.', text: err.message, action: 'credit' }, uncertain: false };
     if (err.kind === 'rate') return { problem: { title: 'Too many requests.', text: err.message, action: 'retry' }, uncertain: false };
@@ -52,15 +54,23 @@ function problemFor(err: unknown): { problem: Problem; uncertain: boolean } {
   return { problem: { title: 'Couldn’t get a suggestion.', text: err instanceof Error ? err.message : String(err), action: 'retry' }, uncertain: false };
 }
 
-export function Shoot() {
+const quickProfile: StyleProfile = {
+  version: 1, id: 'one-shot-v1', name: 'Clear subject and framing', createdAt: '',
+  user: { level: 'beginner', concepts: defaultConcepts(), gear: null }, genreSettings: [],
+  themes: [{ id: 'clear-subject', name: 'Clear subject', summary: 'Keep the intended subject easy to see.', lookFor: 'A distinct subject in the frame', adjustments: [] }],
+};
+
+export function Shoot({ quick = false }: { quick?: boolean }) {
   const { state } = useSession();
-  const profile = state.profile;
+  const profile = quick ? quickProfile : state.profile;
   const gear = state.about?.gear ?? null;
   const [shot, setShot] = useState<Shot | null>(null);
+  const [previous, setPrevious] = useState<Shot | null>(null);
   const [result, setResult] = useState<{ guidance: Guidance; meta: CallMeta } | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [sheet, setSheet] = useState<null | 'shot' | 'settings'>(null);
+  const [sheet, setSheet] = useState<null | 'shot' | 'settings' | 'compare'>(null);
   const [rotateDismissed, setRotateDismissed] = useState(false);
   const [view, setView] = useState<'map' | 'easy'>(() => (read(VIEW_KEY) === 'easy' ? 'easy' : 'map'));
   const [auto, setAuto] = useState(() => read(AUTO_KEY) !== 'off');
@@ -76,6 +86,8 @@ export function Shoot() {
   useEffect(() => write(VIEW_KEY, view), [view]);
   useEffect(() => write(AUTO_KEY, auto ? 'on' : 'off'), [auto]);
   useEffect(() => () => { if (shot) URL.revokeObjectURL(shot.url); }, [shot]);
+
+  useEffect(() => () => { if (previous) URL.revokeObjectURL(previous.url); }, [previous]);
 
   const activeThemes = profile ? profile.themes.filter((t) => !off.includes(t.id)) : [];
   const verdict = result ? lookVerdict(result.guidance, activeThemes) : null;
@@ -133,6 +145,7 @@ export function Shoot() {
     busyRef.current = true;
     setBusy(true);
     setSheet(null);
+    setOpening(file.name);
     try {
       let next: Shot;
       try {
@@ -141,11 +154,13 @@ export function Shoot() {
       } catch (err) {
         // Keep the previous photo on screen (spec 5); no Retry, it would coach the old shot.
         setResult(null);
-        setProblem({ ...problemFor(err).problem, action: null });
+        setProblem({ ...problemFor(err).problem, text: shot ? `Could not open ${file.name}. Showing your previous shot, ${shot.file.name}.` : problemFor(err).problem.text, action: null });
         return;
       }
       currentId.current = next.id;
+      if (shot && shot.id !== next.id) setPrevious({ ...shot, url: URL.createObjectURL(shot.file) });
       setShot(next);
+      setOpening(null);
       setResult(null);
       setProblem(null);
       setShowLookNote(false);
@@ -157,6 +172,7 @@ export function Shoot() {
         try { await coach(next); } finally { holding.current = false; }
       }
     } finally {
+      setOpening(null);
       busyRef.current = false;
       setBusy(false);
     }
@@ -165,7 +181,9 @@ export function Shoot() {
   const label = photoLabel(gear);
   let stage;
   const isLiked = shot ? liked.has(shot.id) : false;
-  if (result && !busy && shot) {
+  if (opening !== null) {
+    stage = <div className="empty-state" role="status"><h1>Opening your photo…</h1><p>{opening}</p></div>;
+  } else if (result && !busy && shot) {
     const g = result.guidance;
     // Calm layout when the shot has the user's look, or they said they like it: the move becomes optional.
     const calm = isLiked || !!verdict?.hasLook;
@@ -218,7 +236,7 @@ export function Shoot() {
     stage = (
       <div className="stage-grid">
         {instruction}
-        <figure className={`visual shot${busy ? ' is-busy' : ''}`}><img src={shot.url} alt="Your last shot" /></figure>
+        <figure className={`visual shot${busy ? ' is-busy' : ''}`}><img key={shot.url} src={shot.url} alt="Your last shot" /></figure>
       </div>
     );
   } else {
@@ -248,8 +266,8 @@ export function Shoot() {
       </div>
       <nav className="toolbar" aria-label="Controls">
         <div className="tool-group start">
-          <button type="button" className="tool round" aria-label="Back" onClick={() => navigate('/saved')}><span aria-hidden="true">←</span></button>
-          <button type="button" className="tool" onClick={() => setSheet('shot')}><Glyph name="photo" /><span>Last Shot</span></button>
+          <button type="button" className="tool round" aria-label="Back" onClick={() => navigate(quick ? '/' : '/saved')}><span aria-hidden="true">←</span></button>
+          <button type="button" className="tool" disabled={opening !== null} onClick={() => setSheet('shot')}><Glyph name="photo" /><span>Last Shot</span></button>
         </div>
         {result && !busy ? (
           <div className="segmented" role="group" aria-label="Guidance view">
@@ -269,7 +287,9 @@ export function Shoot() {
         <Sheet title="Last Shot" onClose={() => setSheet(null)}>
           {shot ? (
             <div className="grid gap-4 sm:grid-cols-2">
-              <img src={shot.url} alt="Your last shot" className="w-full rounded-xl" />
+              <div><img key={shot.url} src={shot.url} alt="Your last shot" className="w-full rounded-xl" />
+                <p className="break-all">{shot.file.name}</p>
+                {previous && <button className="btn-secondary" onClick={() => setSheet('compare')}>Compare last two shots</button>}</div>
               <div className="space-y-2 text-sm">
                 <p className="eyebrow">{result ? <AiTag /> : busy ? 'Looking at it…' : 'Not coached yet'}</p>
                 <h3 className="text-lg font-bold">{result ? (isLiked ? 'Your call, and it counts.' : verdict?.hasLook ? 'This one has your look.' : TITLES[result.guidance.direction]) : 'No suggestion yet.'}</h3>
@@ -290,6 +310,12 @@ export function Shoot() {
         </Sheet>
       )}
 
+      {sheet === 'compare' && previous && shot && <Sheet title="Compare last two shots" onClose={() => setSheet(null)}>
+        <div className="grid grid-cols-2 gap-2">{[previous, shot].map((item, index) => <figure key={item.id}>
+          <img src={item.url} alt={index ? 'Current shot' : 'Previous shot'} className="w-full object-contain" />
+          <figcaption className="break-all">{index ? 'Current' : 'Previous'} · {item.file.name}{liked.has(item.id) && ' · Liked'}</figcaption>
+        </figure>)}</div>
+      </Sheet>}
       {sheet === 'settings' && (
         <Sheet title="Shoot settings" onClose={() => setSheet(null)}>
           <label className="flex items-center justify-between gap-3 py-2 text-sm font-semibold">
@@ -309,7 +335,7 @@ export function Shoot() {
           </fieldset>
           {profile.goal && <p className="hint">Your goal: “{profile.goal}”</p>}
           <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" className="btn-secondary" onClick={() => navigate('/confirm')}>Edit style</button>
+            <button type="button" className="btn-secondary" onClick={() => navigate(quick ? '/' : '/confirm')}>{quick ? 'Plan a style' : 'Edit style'}</button>
             <button type="button" className="btn-secondary" onClick={() => { setSheet(null); openSettings(); }}>Key &amp; model</button>
           </div>
         </Sheet>

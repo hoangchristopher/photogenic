@@ -294,3 +294,21 @@ describe('your look', () => {
     expect(screen.getByRole('button', { name: 'I like this one' })).toBeInTheDocument();
   });
 });
+
+it('hides the old shot and its advice while opening the next file', async () => {
+  vi.mocked(coachPhoto).mockResolvedValue(left());
+  renderWithSession(<Shoot />, withProfile());
+  await userEvent.upload(screen.getByLabelText('Add Photo'), photo('first.jpg'));
+  await screen.findByRole('heading', { name: 'Move a little left.' });
+  let finishRead!: (hash: string) => void;
+  vi.mocked(hashFile).mockImplementationOnce(() => new Promise((resolve) => { finishRead = resolve; }));
+  const second = photo('second.jpg');
+  await userEvent.upload(screen.getByLabelText('Next Shot'), second);
+  expect(screen.getByText('second.jpg')).toBeInTheDocument();
+  expect(screen.queryByRole('img', { name: 'Your last shot' })).not.toBeInTheDocument();
+  expect(screen.queryByText('Move a little left.')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Last Shot' })).toBeDisabled();
+  finishRead('second');
+  await screen.findByRole('heading', { name: 'Move a little left.' });
+  expect(vi.mocked(coachPhoto).mock.calls[1][0]).toBe(second);
+});

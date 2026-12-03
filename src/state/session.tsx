@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useReducer, useState, type Dispatch, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useReducer, useRef, useState, type Dispatch, type ReactNode, type RefObject } from 'react';
 import type { ApiErrorKind } from '../lib/openrouter';
 import { loadSession, saveSession } from '../lib/store';
 import type { StyleProfile } from '../shared/style-profile';
@@ -12,7 +12,7 @@ export type PhotoStatus =
 
 export type SynthesisStatus =
   | { status: 'idle' }
-  | { status: 'pending'; previous?: DoneSynthesis }
+  | { status: 'pending'; requestId?: string; previous?: DoneSynthesis }
   | { status: 'done'; data: Synthesis; meta: CallMeta; discarded: number; notice?: string }
   | { status: 'error'; message: string; raw?: string; kind?: ApiErrorKind };
 
@@ -64,9 +64,9 @@ export type Action =
   | { type: 'photoAnalyzed'; id: string; analysis: PhotoAnalysis; meta: CallMeta }
   | { type: 'photoFailed'; id: string; message: string; kind?: ApiErrorKind }
   | { type: 'excludePhoto'; id: string }
-  | { type: 'synthesisPending' }
-  | { type: 'synthesized'; data: Synthesis; meta: CallMeta; discarded: number }
-  | { type: 'synthesisFailed'; message: string; raw?: string; kind?: ApiErrorKind }
+  | { type: 'synthesisPending'; requestId: string }
+  | { type: 'synthesized'; requestId: string; data: Synthesis; meta: CallMeta; discarded: number }
+  | { type: 'synthesisFailed'; requestId: string; message: string; raw?: string; kind?: ApiErrorKind }
   | { type: 'markRegenerated' }
   | { type: 'annotationPending'; id: string }
   | { type: 'annotated'; id: string; synthesis: Synthesis; markers: Marker[]; meta: CallMeta; discarded: number }
@@ -111,25 +111,30 @@ export function sessionReducer(state: SessionState, action: Action): SessionStat
       const analyses: Record<string, PhotoStatus> = {};
       for (const photo of action.photos) {
         const known = state.analyses[photo.id];
-        if (known?.state === 'done') analyses[photo.id] = known;
+        if (known?.state === 'done' || known?.state === 'pending') analyses[photo.id] = known;
       }
       return { ...initialState, about: state.about, goal: state.goal, profileName: state.profileName, photos: action.photos, analyses };
     }
     case 'photoPending':
+      if (!state.photos.some((p) => p.id === action.id)) return state;
       return { ...state, analyses: { ...state.analyses, [action.id]: { state: 'pending' } } };
     case 'photoAnalyzed':
+      if (!state.photos.some((p) => p.id === action.id)) return state;
       return { ...state, analyses: { ...state.analyses, [action.id]: { state: 'done', analysis: action.analysis, meta: action.meta } } };
     case 'photoFailed':
+      if (!state.photos.some((p) => p.id === action.id)) return state;
       return { ...state, analyses: { ...state.analyses, [action.id]: { state: 'error', message: action.message, kind: action.kind } } };
     case 'excludePhoto':
       return state.excluded.includes(action.id) ? state : { ...state, excluded: [...state.excluded, action.id] };
     case 'synthesisPending':
+      if (state.synthesis.status === 'pending') return state;
       if (state.synthesis.status === 'done') {
         const { notice: _notice, ...previous } = state.synthesis;
-        return { ...state, synthesis: { status: 'pending', previous } };
+        return { ...state, synthesis: { status: 'pending', requestId: action.requestId, previous } };
       }
-      return { ...state, synthesis: { status: 'pending' } };
+      return { ...state, synthesis: { status: 'pending', requestId: action.requestId } };
     case 'synthesized':
+      if (state.synthesis.status !== 'pending' || state.synthesis.requestId !== action.requestId) return state;
       return {
         ...state,
         synthesis: { status: 'done', data: action.data, meta: action.meta, discarded: action.discarded },
@@ -139,6 +144,7 @@ export function sessionReducer(state: SessionState, action: Action): SessionStat
         profile: null,
       };
     case 'synthesisFailed':
+      if (state.synthesis.status !== 'pending' || state.synthesis.requestId !== action.requestId) return state;
       if (state.synthesis.status === 'pending' && state.synthesis.previous) {
         return {
           ...state,
@@ -185,6 +191,7 @@ export function sessionReducer(state: SessionState, action: Action): SessionStat
 }
 
 interface SessionContext {
+  currentState: RefObject<SessionState>;
   state: SessionState;
   dispatch: Dispatch<Action>;
   ready: boolean;
@@ -195,6 +202,8 @@ const Ctx = createContext<SessionContext | null>(null);
 
 export function SessionProvider({ children, initial }: { children: ReactNode; initial?: SessionState }) {
   const [state, dispatch] = useReducer(sessionReducer, initial ?? initialState);
+  const currentState = useRef(state);
+  currentState.current = state;
   const [ready, setReady] = useState(Boolean(initial));
   const [persistent, setPersistent] = useState(true);
 
@@ -219,7 +228,7 @@ export function SessionProvider({ children, initial }: { children: ReactNode; in
     return () => clearTimeout(timer);
   }, [state, ready]);
 
-  return <Ctx.Provider value={{ state, dispatch, ready, persistent }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ state, currentState, dispatch, ready, persistent }}>{children}</Ctx.Provider>;
 }
 
 export function useSession(): SessionContext {

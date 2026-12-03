@@ -24,12 +24,12 @@ export function Select() {
     if (confirming) panelRef.current?.scrollIntoView?.({ block: 'center' });
   }, [confirming]);
 
-  const onFiles = async (files: File[]) => {
-    if (!files.length) return;
+  const onFiles = async (files: File[], replace: boolean) => {
+    if (!files.length || busy) return;
     setBusy(true);
     setError(null);
     setConfirming(false);
-    const room = Math.max(0, MAX_LIBRARY - library.length);
+    const room = replace ? MAX_LIBRARY : Math.max(0, MAX_LIBRARY - library.length);
     const batch = files.slice(0, room);
     const added: PhotoRecord[] = [];
     let failed = 0;
@@ -41,8 +41,11 @@ export function Select() {
         failed++;
       }
     }
-    setLibrary((l) => [...l, ...added]);
-    setSelected((sel) => [...sel, ...added.map((p) => p.id)].slice(0, MAX_PICK));
+    if (added.length) {
+      const addedIds = added.map((p) => p.id);
+      setLibrary((current) => replace ? added : [...current, ...added]);
+      setSelected((current) => (replace ? addedIds : [...current, ...addedIds]).slice(0, MAX_PICK));
+    }
     const problems: string[] = [];
     if (failed) problems.push(`${failed} file${failed > 1 ? 's' : ''} couldn't be opened as an image.`);
     if (files.length > batch.length) problems.push(`You can add up to ${MAX_LIBRARY} photos here.`);
@@ -108,21 +111,21 @@ export function Select() {
         <span className="mt-1 block text-right text-xs font-normal text-muted">{goal.length}/200</span>
       </label>
 
-      <label className="btn-secondary w-full cursor-pointer">
-        {busy ? 'Adding…' : 'Add photos'}
-        <input
-          type="file"
-          accept="image/*"
-          multiple
-          className="sr-only"
-          disabled={busy}
-          onChange={(e) => {
-            const files = Array.from(e.target.files ?? []);
-            e.target.value = '';
-            void onFiles(files);
-          }}
-        />
-      </label>
+      <div className="flex flex-wrap gap-2">
+        {(library.length ? ['Add photos', 'Replace photos'] : ['Add photos']).map((label) => (
+          <label key={label} className="btn-secondary flex-1 cursor-pointer">
+            {label}
+            <input type="file" accept="image/*" multiple className="sr-only" disabled={busy}
+              onChange={(e) => {
+                const files = Array.from(e.target.files ?? []);
+                e.target.value = '';
+                void onFiles(files, label === 'Replace photos');
+              }}
+            />
+          </label>
+        ))}
+      </div>
+      {busy && <p role="status" className="hint">Adding…</p>}
 
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
 
@@ -145,6 +148,8 @@ export function Select() {
         </div>
       )}
 
+      {selected.length === 1 && <p className="hint">Add a second reference with a detail you like in both, such as similar framing or light. To get feedback on a single shot, use the one-shot option on the home screen.</p>}
+      {chosen.length > 0 && <details className="card"><summary>Review selected photos ({chosen.length})</summary><ol className="list-decimal pl-5">{chosen.map(p => <li key={p.id} className="break-all">{p.name}</li>)}</ol></details>}
       {library.length === 0 ? (
         <p className="card text-center text-sm text-muted">No photos yet.</p>
       ) : (

@@ -24,7 +24,7 @@ export function Analyzing() {
   const settingsError = errors.find((s) => s.kind === 'auth' || s.kind === 'nokey' || s.kind === 'model');
   const title = settingsError?.kind === 'model'
     ? 'The selected model is unavailable'
-    : settingsError ? "Your OpenRouter key isn't working" : 'Some photos could not be analyzed';
+    : settingsError ? "Your API key isn't working" : 'Some photos could not be analyzed';
   const retry = (photo?: typeof photos[number]) => {
     if (synthesis.status === 'error') dispatch({ type: 'resetSynthesis' });
     if (photo) void analyzeOne(photo);

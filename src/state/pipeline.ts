@@ -37,9 +37,7 @@ async function guarded(set: Set<string>, key: string, fn: () => Promise<void>) {
 
 /** Orchestrates every AI call. Guards make repeated calls (StrictMode, re-renders) safe. */
 export function usePipeline() {
-  const { state, dispatch } = useSession();
-  const ref = useRef(state);
-  ref.current = state;
+  const { currentState: ref, dispatch } = useSession();
   const inflight = useRef(new Set<string>());
   const queued = useRef(new Set<string>());
 
@@ -69,7 +67,7 @@ export function usePipeline() {
     });
     await runLimited(todo, ANALYZE_CONCURRENCY, async (p) => {
       try {
-        await analyzeOne(p);
+        if (usablePhotos(ref.current).some((photo) => photo.id === p.id)) await analyzeOne(p);
       } finally {
         queued.current.delete(p.id);
       }
@@ -88,12 +86,13 @@ export function usePipeline() {
           const a = s.analyses[p.id];
           if (a?.state === 'done') analyses[p.id] = a.analysis;
         }
-        dispatch({ type: 'synthesisPending' });
+        const requestId = crypto.randomUUID();
+        dispatch({ type: 'synthesisPending', requestId });
         try {
-          const r = await synthesize(photos, analyses, s.about, ref.current.goal);
-          dispatch({ type: 'synthesized', data: r.data, meta: r.meta, discarded: r.discarded });
+          const r = await synthesize(photos, analyses, s.about, s.goal);
+          dispatch({ type: 'synthesized', requestId, data: r.data, meta: r.meta, discarded: r.discarded });
         } catch (err) {
-          dispatch({ type: 'synthesisFailed', message: errorMessage(err), raw: err instanceof ApiError ? err.raw : undefined, kind: errorKind(err) });
+          dispatch({ type: 'synthesisFailed', requestId, message: errorMessage(err), raw: err instanceof ApiError ? err.raw : undefined, kind: errorKind(err) });
         }
       }),
     [dispatch],

@@ -16,7 +16,7 @@ const passthrough = (raw: unknown) => raw as { a: number };
 
 beforeEach(() => {
   resetCostLog();
-  saveSettings({ apiKey: 'sk-test' });
+  saveSettings({ apiKey: 'sk-or-test' });
 });
 
 describe('chatJSON', () => {
@@ -37,7 +37,7 @@ describe('chatJSON', () => {
     expect(res.meta).toMatchObject({ model: DEFAULT_MODEL, cost: 0.002 });
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('https://openrouter.ai/api/v1/chat/completions');
-    expect(init.headers.Authorization).toBe('Bearer sk-test');
+    expect(init.headers.Authorization).toBe('Bearer sk-or-test');
     const body = JSON.parse(init.body);
     expect(body).toMatchObject({ model: DEFAULT_MODEL, temperature: 0.2, response_format: { type: 'json_object' }, usage: { include: true } });
     expect(body.messages).toEqual([{ role: 'system', content: 'SYS' }, { role: 'user', content: 'hello' }]);
@@ -103,4 +103,39 @@ describe('chatJSON', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
     await expect(chatJSON(req, passthrough)).rejects.toMatchObject({ kind: 'network' });
   });
+});
+
+it('sends OpenAI project keys only to OpenAI, with a direct model ID and no router options', async () => {
+  saveSettings({ apiKey: 'sk-proj-example', model: 'openai/gpt-4.1-mini' });
+  try {
+    const fetchMock = vi.fn().mockResolvedValue(reply({
+      choices: [{ message: { content: '{"a":1}' } }],
+      usage: { prompt_tokens: 4, completion_tokens: 3 },
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const image = { type: 'image_url' as const, image_url: { url: 'data:image/jpeg;base64,AA==' } };
+    await chatJSON({ ...req, user: [image] }, passthrough);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://api.openai.com/v1/chat/completions');
+    expect(init.headers.Authorization).toBe('Bearer sk-proj-example');
+    const body = JSON.parse(init.body);
+    expect(body.model).toBe('gpt-4.1-mini');
+    expect(body.messages[1].content).toEqual([image]);
+    expect(body).not.toHaveProperty('usage');
+    expect(sessionTotal()).toBeNull();
+    expect(localStorage.getItem('photogenic.settings')).not.toContain('sk-proj-example');
+  } finally {
+    saveSettings({ apiKey: '' });
+  }
+});
+
+it('blocks unknown credentials and previously misfiled project keys before any network request', async () => {
+  const fetchMock = vi.fn();
+  vi.stubGlobal('fetch', fetchMock);
+  vi.stubEnv('VITE_OPENROUTER_KEY', '');
+  saveSettings({ apiKey: 'unrecognized-key' });
+  await expect(chatJSON(req, passthrough)).rejects.toMatchObject({ kind: 'auth' });
+  localStorage.setItem('photogenic.settings', JSON.stringify({ apiKey: 'sk-proj-old', model: DEFAULT_MODEL }));
+  await expect(chatJSON(req, passthrough)).rejects.toMatchObject({ kind: 'nokey' });
+  expect(fetchMock).not.toHaveBeenCalled();
 });

@@ -44,7 +44,7 @@ function screenFor(segments: string[], s: SessionState): ReactNode {
     case 'saved':
       return s.profile ? <Saved /> : <Redirect to="/confirm" />;
     case 'shoot':
-      return s.profile ? <Shoot /> : <Redirect to="/confirm" />;
+      return arg === 'quick' ? <Shoot key="quick" quick /> : s.profile ? <Shoot key="style" /> : <Redirect to="/confirm" />;
     default:
       return <Redirect to="/" />;
   }

@@ -7,7 +7,7 @@ import { CostBadge } from './CostBadge';
 
 beforeEach(() => {
   resetCostLog();
-  saveSettings({ apiKey: 'sk-test' });
+  saveSettings({ apiKey: 'sk-or-test' });
 });
 
 it('shows tokens next to time and cost in the breakdown', async () => {

@@ -17,15 +17,15 @@ it('opens settings when there is no key, and saving a key closes it', async () =
   const user = userEvent.setup();
   render(<App />);
   const dialog = await screen.findByRole('dialog', { name: 'Settings' });
-  expect(within(dialog).getByText(/needs an OpenRouter key/i)).toBeInTheDocument();
-  await user.type(within(dialog).getByLabelText(/OpenRouter API key/i), 'sk-or-abc');
+  expect(within(dialog).getByText(/an OpenRouter key or an OpenAI project key/i)).toBeInTheDocument();
+  await user.type(within(dialog).getByLabelText(/^API key$/i), 'sk-or-abc');
   await user.click(within(dialog).getByRole('button', { name: 'Save' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(getSettings().apiKey).toBe('sk-or-abc');
 });
 
 it('shows the wordmark and cost, and redirects unknown routes home', async () => {
-  saveSettings({ apiKey: 'sk-test' });
+  saveSettings({ apiKey: 'sk-or-test' });
   window.location.hash = '#/nowhere';
   render(<App />);
   expect(await screen.findByText('PhotoGENic')).toBeInTheDocument();
@@ -34,7 +34,7 @@ it('shows the wordmark and cost, and redirects unknown routes home', async () =>
 });
 
 it('opens settings when the open-settings event fires', async () => {
-  saveSettings({ apiKey: 'sk-test' });
+  saveSettings({ apiKey: 'sk-or-test' });
   render(<App />);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   act(() => openSettings());
@@ -42,7 +42,7 @@ it('opens settings when the open-settings event fires', async () => {
 });
 
 it('returns to the summary with a notice when regenerating fails', async () => {
-  saveSettings({ apiKey: 'sk-test' });
+  saveSettings({ apiKey: 'sk-or-test' });
   vi.mocked(synthesize).mockRejectedValue(new Error('boom'));
   await saveSession(synthesizedState());
   window.location.hash = '#/summary';

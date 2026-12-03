@@ -17,14 +17,12 @@ export function Inspect({ index }: { index: number }) {
   const photos = usablePhotos(state).filter((p) => state.analyses[p.id]?.state === 'done');
   const i = Math.min(Math.max(index, 0), Math.max(photos.length - 1, 0));
   const photo = photos[i];
-  const next = photos[i + 1];
   const themes = state.synthesis.status === 'done' ? state.synthesis.data.themes : [];
 
   useEffect(() => {
     setActive(null);
     if (photo) void ensureAnnotation(photo.id);
-    if (next) void ensureAnnotation(next.id);
-  }, [photo?.id, next?.id, ensureAnnotation]);
+  }, [photo?.id, ensureAnnotation]);
 
   if (!photo) return <Redirect to="/summary" />;
 
@@ -43,11 +41,12 @@ export function Inspect({ index }: { index: number }) {
     <div className="space-y-5">
       <BackButton to="/summary" />
       <header className="space-y-1">
-        <p className="eyebrow">Inspect · photo {i + 1} of {photos.length}</p>
+        <p className="eyebrow">Inspect · photo {i + 1} of {photos.length} · {photo.name}</p>
         <h1 className="text-2xl font-bold">Where your themes show up</h1>
+        <p className="hint">These are style references. Confirm your themes to start shooting and choose which new shots to keep.</p>
       </header>
 
-      <PhotoMarkers src={photo.full} alt={`Reference photo ${i + 1}`} markers={pins} active={active} onSelect={setActive} />
+      <PhotoMarkers key={photo.id} src={photo.full} alt={`Reference photo ${i + 1}`} markers={pins} active={active} onSelect={setActive} />
 
       <nav className="flex items-center justify-between">
         <button type="button" aria-label="Previous photo" className="btn-secondary" disabled={i === 0} onClick={() => navigate(`/inspect/${i - 1}`)}>←</button>
