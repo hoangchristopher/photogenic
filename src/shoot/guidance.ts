@@ -55,10 +55,15 @@ export interface Guidance {
 
 // How the shot compares with the style the user chose. Not a grade: focus and exposure are judged
 // against the style (a dark frame suits a low-key look), and `showing: null` means the shot can't show
-// that theme (e.g. an effect added in editing).
+// that theme (e.g. an effect added in editing). `level` is null when the photo has no clear horizon or
+// vertical line; `horizon` says which side sits low and by how much, only when it is tilted. `works` is
+// the coach's overall call: the shot already works in this style, even if something could be polished.
 export interface LookChecks {
+  works: boolean | null;
   focus: 'ok' | 'soft' | null;
   exposure: 'ok' | 'dark' | 'bright' | null;
+  level: 'ok' | 'tilted' | null;
+  horizon: { lowSide: 'left' | 'right'; angle: number } | null;
   themes: { id: string; showing: boolean | null }[];
 }
 
@@ -111,6 +116,8 @@ export function readGuidance(raw: unknown): Guidance {
 
 const FOCUS = { ok: true, soft: true } as const;
 const EXPOSURE = { ok: true, dark: true, bright: true } as const;
+const LEVEL = { ok: true, tilted: true } as const;
+const LOW_SIDES = { left: true, right: true } as const;
 
 function readChecks(raw: unknown): LookChecks | null {
   if (!isObj(raw)) return null;
@@ -122,11 +129,43 @@ function readChecks(raw: unknown): LookChecks | null {
     themes.push({ id: t.id, showing: t.showing });
     if (themes.length === 12) break;
   }
+  const level = has(LEVEL, raw.level) ? raw.level : null;
+  const horizon = isObj(raw.horizon) ? raw.horizon : {};
+  const angle = num(horizon.angle_deg, 0.5, 45);
   return {
+    works: typeof raw.works === 'boolean' ? raw.works : null,
     focus: has(FOCUS, raw.focus) ? raw.focus : null,
     exposure: has(EXPOSURE, raw.exposure) ? raw.exposure : null,
+    level,
+    horizon: level === 'tilted' && has(LOW_SIDES, horizon.low_side) && angle !== null ? { lowSide: horizon.low_side, angle } : null,
     themes,
   };
+}
+
+/**
+ * Leveling comes first whenever the coach found the frame tilted, decided in code: the fix is a turn of the
+ * camera, not a move, and the model sometimes names a move anyway (one change per shot, so the move waits).
+ */
+export const isLeveling = (g: Guidance) => g.checks?.level === 'tilted';
+
+export const instructionTitle = (g: Guidance) => (isLeveling(g) ? 'Level the camera.' : TITLES[g.direction]);
+
+// The coach's reason explains its own direction. When leveling overrides a move, that reason is about the
+// move, so the turn is described instead.
+export function instructionText(g: Guidance): string {
+  if (!isLeveling(g) || g.direction === 'hold') return g.reason;
+  return levelTurn(g)?.text ?? 'The frame leans. Line up the horizon with your camera’s level.';
+}
+
+// Which way to turn, seen from behind the camera: a horizon low on the right means the camera leans
+// counterclockwise, so turn it clockwise. Null when the coach couldn't say how far it tilts.
+export function levelTurn(g: Guidance): { clockwise: boolean; amount: string; short: string; text: string } | null {
+  const horizon = g.checks?.horizon;
+  if (!horizon) return null;
+  const clockwise = horizon.lowSide === 'right';
+  const amount = formatAngle(horizon.angle);
+  const way = clockwise ? 'clockwise' : 'counterclockwise';
+  return { clockwise, amount, short: `Turn ${way} ${amount}`, text: `Turn the camera ${way} ${amount}.` };
 }
 
 const NOTES = { soft: 'Softer than usual. On purpose?', dark: 'Darker than usual. On purpose?', bright: 'Brighter than usual. On purpose?' } as const;
@@ -138,9 +177,12 @@ export interface LookVerdict {
 }
 
 /**
- * Decided in code, not by the model: the shot "has your look" when focus and exposure suit the style and
- * about two thirds of the active themes show (or the coach chose hold). Themes the shot can't show and
- * themes the user switched off don't count. Null when the coach gave no usable checks.
+ * Decided in code, not by the model: the shot "has your look" when focus and exposure suit the style, the
+ * frame isn't tilted, and about two thirds of the active themes show, or the coach says the shot works
+ * and at least one of them shows. When no theme could be judged, the coach saying it works or choosing
+ * hold is enough. Themes the shot can't show and themes the user switched off don't count. Null when the
+ * coach gave no usable checks. A coach that says the shot works but still names a move only makes that
+ * move optional, so one strict theme call can't turn a good shot into a retake.
  */
 export function lookVerdict(g: Guidance, activeThemes: { id: string; name: string }[]): LookVerdict | null {
   const c = g.checks;
@@ -150,12 +192,14 @@ export function lookVerdict(g: Guidance, activeThemes: { id: string; name: strin
     const entry = c.themes.find((x) => x.id === t.id);
     if (entry && entry.showing !== null) items.push({ id: t.id, name: t.name, showing: entry.showing });
   }
-  const basicsOk = c.focus === 'ok' && c.exposure === 'ok';
+  const basicsOk = c.focus === 'ok' && c.exposure === 'ok' && c.level !== 'tilted';
   const showing = items.filter((i) => i.showing).length;
   const enoughThemes = items.length > 0 && showing >= Math.ceil((items.length * 2) / 3);
   const note = c.focus === 'soft' ? NOTES.soft : c.exposure !== 'ok' ? NOTES[c.exposure] : null;
-  // A hold speaks for the themes only when none of them could be judged from this photo.
-  const themesOk = items.length > 0 ? enoughThemes : g.direction === 'hold';
+  // A coach that says the shot works outvotes a strict theme call, but not when none of the themes show;
+  // a hold speaks for the themes only when none of them could be judged from this photo.
+  const works = c.works === true;
+  const themesOk = items.length > 0 ? enoughThemes || (works && showing > 0) : works || g.direction === 'hold';
   return { hasLook: basicsOk && themesOk, note, items };
 }
 

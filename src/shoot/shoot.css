@@ -1,5 +1,7 @@
-/* Shoot screen. Layout and map styles ported from PhotoGENicImport web/v2/style.css,
-   recolored with this app's tokens (src/styles/theme.css). */
+/* Shoot screen, photo-first (docs/design/canvas, R-* boards). Map styles ported from PhotoGENicImport
+   web/v2/style.css, recolored with this app's tokens (src/styles/theme.css).
+   One color per meaning: --pass green = measured and fine, --alert red = measured and a problem,
+   --ai blue = the coach's guess, --move ink = your move and the main button, --light amber = light. */
 .shoot {
   --surface: var(--color-surface);
   --page: var(--color-bg);
@@ -7,19 +9,22 @@
   --secondary: var(--color-muted);
   --quiet: #7d7f7e;
   --ring: #6b7570;
-  --accent: var(--color-accent-ink);
-  --accent-pressed: #164828;
-  --accent-tint: #e6f3df;
+  --pass: var(--color-accent-ink);
+  --ai: var(--color-ai-ink);
+  --ai-tint: var(--color-ai);
+  --move: var(--color-ink);
+  --move-pressed: #2c3630;
   --fill: #17201b0f;
   --fill-pressed: #17201b1c;
   --separator: var(--color-line);
   --alert: var(--color-danger);
   --light: #b45309;
-  --title: 2rem;
+  --title: 1.625rem;
   --title2: 1.3rem;
-  --body: 1rem;
-  --subhead: 0.88rem;
-  --footnote: 0.77rem;
+  --body: 0.9375rem;
+  --subhead: 0.875rem;
+  --footnote: 0.8125rem;
+  --chip: 0.75rem;
   container: phone / size;
   position: fixed;
   inset: 0;
@@ -31,44 +36,179 @@
 }
 .shoot .shoot-body { display: flex; flex-direction: column; min-height: 0; }
 .shoot .shoot-body > .stage { flex: 1 1 0; }
-.shoot .rotate-note { display: none; }
 .shoot .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .shoot .glyph{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 
-/* Stage: instruction on the leading side, the diagram beside it */
-.shoot .stage{container:stage/size;min-height:0;overflow:auto}
-.shoot .stage-grid{height:100%;display:grid;grid-template-columns:minmax(14rem,.9fr) minmax(0,1.5fr);gap:0 2rem;align-items:center}
-.shoot .instruction{max-width:20rem}
-.shoot .eyebrow{margin:0 0 6px;font-size:var(--footnote);font-weight:600;color:var(--secondary)}
-.shoot .instruction h1{margin:0;font-size:var(--title);line-height:1.12;font-weight:700;letter-spacing:-.01em;text-wrap:balance}
+/* Stage: the photo on the leading side, the words beside it. The photo is sized by the height and keeps
+   its size and place in every state; the words take the photo's height and scroll if they must. */
+.shoot .stage{container:stage/size;min-height:0;overflow:hidden}
+.shoot .shot-layout{height:100%;display:grid;grid-template-columns:auto minmax(16rem,26rem);justify-content:center;align-content:center;column-gap:20px}
+.shoot .shot-photo{position:relative;margin:0;align-self:center;width:min(calc(100cqw - 16rem - 20px),calc(100cqh * var(--ratio)));aspect-ratio:var(--ratio);border-radius:14px;overflow:hidden;background:var(--fill)}
+.shoot .shot-photo img{display:block;width:100%;height:100%;object-fit:cover}
+.shoot .shot-layout > .instruction,.shoot .shot-layout > .map-panel{contain:size;min-height:0}
+/* Phone upright (or any stage taller than wide): the photo on top, the words under it, lined up with its
+   edges; at least 12.5rem stays for the words. */
+@container stage (max-aspect-ratio: 1/1){
+  .shoot .shot-layout{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);justify-items:center;align-content:stretch;row-gap:14px}
+  .shoot .shot-photo{width:min(100cqw,calc((100cqh - 12.5rem) * var(--ratio)))}
+  .shoot .shot-layout > .instruction{contain:none;width:min(100cqw,max(18rem,calc((100cqh - 12.5rem) * var(--ratio))))}
+}
+
+/* Busy: the photo stays, dimmed, with a spinner over it. */
+.shoot .shot-photo.is-busy img{opacity:.5}
+.shoot .shot-photo.is-busy::after{content:"";position:absolute;left:calc(50% - 15px);top:calc(50% - 15px);width:30px;height:30px;border-radius:50%;border:3px solid var(--surface);border-top-color:var(--move);box-shadow:0 0 0 1px var(--separator)}
+
+/* Words: where the advice comes from, the move, one sentence of why, how the shot compares with the style */
+.shoot .instruction{display:flex;flex-direction:column;overflow:auto}
+.shoot .tag-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;margin:0 0 4px}
+.shoot .measured-tag{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:var(--fill);color:var(--label);font-size:var(--chip);font-weight:600}
+/* Drawn 32 px tall to keep the tag row short; the touch area reaches 44 px. */
+.shoot .like{position:relative;min-height:32px;padding:0 12px;border-radius:999px;background:var(--fill);color:var(--label);font-size:var(--subhead);font-weight:600;white-space:nowrap;cursor:pointer}
+.shoot .like::before{content:"";position:absolute;left:0;right:0;top:-6px;bottom:-6px}
+.shoot .like:hover{background:var(--fill-pressed)}
+.shoot .instruction h1{margin:0;font-size:var(--title);line-height:1.15;font-weight:700;letter-spacing:-.01em;text-wrap:balance}
 .shoot .instruction.alert h1{display:flex;gap:.25em;align-items:flex-start;font-size:var(--title2);line-height:1.2}
 .shoot .instruction.alert h1 .glyph{width:1.1em;height:1.1em;color:var(--alert)}
-.shoot .instruction .reason{margin:10px 0 0;line-height:1.35;color:var(--secondary);text-wrap:pretty}
-.shoot .instruction .actions{margin-top:18px;display:flex;flex-wrap:wrap;gap:10px}
-.shoot .visual{position:relative;height:100%;min-height:0;margin:0}
-.shoot .visual.shot{display:grid;place-items:center}
-.shoot .visual.shot img{display:block;max-width:100%;max-height:100%;object-fit:contain;border-radius:14px}
-.shoot .visual.is-busy img{opacity:.5}
-.shoot .visual.is-busy::after{content:"";position:absolute;left:calc(50% - 15px);top:calc(50% - 15px);width:30px;height:30px;border-radius:50%;border:3px solid var(--surface);border-top-color:var(--accent);box-shadow:0 0 0 1px var(--separator)}
+.shoot .instruction .reason{margin:4px 0 0;font-size:var(--body);line-height:1.35;color:var(--secondary);text-wrap:pretty}
+.shoot .instruction .actions{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}
+.shoot .instruction-footer{margin-top:auto;padding-top:8px}
+/* A drawing beside the move (the crop guide): the words keep the leading side. */
+.shoot .instruction-body{display:flex;gap:12px;align-items:flex-start}
+.shoot .instruction-words{flex:1;min-width:0}
 
-/* Map: drawn at true size, so these values are what you see */
+/* Crop guide: a whole person, dark where the photo got them, pale where it left them out. */
+.shoot .crop-guide{flex:none;margin:0;padding-right:4px} /* clear of the column's scrollbar when the words scroll */
+.shoot .crop-guide svg{display:block;overflow:visible}
+.shoot .crop-guide g{fill:#7f8b7c}
+.shoot .crop-guide .left-out{opacity:.3}
+.shoot .crop-guide path.halo,.shoot .crop-guide path.cut,.shoot .crop-guide path.stop,.shoot .crop-guide path.arrow{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.shoot .crop-guide path.halo{stroke:#fff;stroke-width:6}
+.shoot .crop-guide path.cut{stroke:var(--alert);stroke-width:3}
+.shoot .crop-guide path.stop{stroke:var(--move);stroke-width:2;stroke-dasharray:5 4}
+.shoot .crop-guide path.arrow{stroke:var(--move);stroke-width:2.5}
+.shoot .crop-guide text{font-size:12px;font-weight:600}
+.shoot .crop-guide .now{fill:var(--alert)}
+.shoot .crop-guide .stop-label{fill:var(--move)}
+
+/* Your look in this shot: information, not a grade. The coach's call, so ink and gray words, not green. */
+.shoot .look{margin-top:6px}
+.shoot .look ul{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:2px 14px;font-size:var(--footnote);line-height:1.4;color:var(--secondary)}
+.shoot .look li.is-showing{color:var(--label);font-weight:600}
+.shoot .look-note{margin:4px 0 0;font-size:var(--footnote);color:var(--secondary);font-style:italic}
+.shoot .optional{margin:8px 0 0;font-size:var(--subhead);line-height:1.35;color:var(--secondary)}
+.shoot .optional strong{color:var(--label)}
+.shoot .look-explainer{margin:8px 0 0;font-size:var(--footnote);color:var(--secondary)}
+
+/* What to tell the person in the photo */
+.shoot .subject-tip{display:flex;gap:10px;align-items:flex-start;margin-top:10px;padding:8px 12px;border-radius:14px;background:var(--fill)}
+.shoot .subject-tip .glyph{width:1.35em;height:1.35em;margin-top:1px;color:var(--secondary)}
+.shoot .subject-tip p{margin:0}
+.shoot .subject-tip .tip-label{font-size:var(--footnote);font-weight:600;color:var(--secondary)}
+.shoot .subject-tip .tip{margin-top:2px;font-size:var(--subhead);line-height:1.35;color:var(--label)}
+
+/* Short stage (a phone sideways under Safari's bar): tighten so the words fit beside the photo. */
+@container stage (max-height: 15rem){
+  .shoot .instruction h1{font-size:var(--title2)}
+  .shoot .instruction .reason{font-size:var(--subhead)}
+  .shoot .look{margin-top:4px}
+  .shoot .optional{margin-top:4px;font-size:var(--footnote)}
+  .shoot .subject-tip{margin-top:6px;padding:6px 10px}
+  .shoot .subject-tip .tip{font-size:var(--footnote)}
+  .shoot .instruction .actions{margin-top:8px}
+  /* The map needs the height more than the facts under it, which repeat what it draws (the light, the
+     distance): they stay for screen readers. */
+  .shoot .map-panel{gap:4px}
+  .shoot .shot-layout > .map-panel .scene-facts{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+}
+
+/* Marks on the photo. White rings and halos keep every mark visible on dark and light photos alike. */
+.shoot .marks{position:absolute;inset:0;pointer-events:none}
+.shoot .marks .mark{position:absolute}
+.shoot .marks .face{width:max(var(--w),28px);height:max(var(--h),28px);transform:translate(-50%,-50%);border:2.5px solid;border-radius:8px;box-shadow:0 0 0 1.5px #fff}
+.shoot .marks .face.is-pass{border-color:var(--pass)}
+.shoot .marks .face.is-alert{border-color:var(--alert)}
+.shoot .marks .spot{width:22px;height:22px;margin:-11px 0 0 -11px;border:2.5px solid var(--pass);border-radius:50%;box-shadow:0 0 0 1.5px #fff,inset 0 0 0 1.5px #fff}
+/* The cut: a red bracket on the edge, only across the person, with a tick at each end. */
+.shoot .marks .bracket{box-sizing:border-box;border:0 solid var(--alert);filter:drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff)}
+.shoot .marks .bracket.is-bottom{bottom:3px;height:12px;border-width:0 4px 4px;border-radius:0 0 3px 3px}
+.shoot .marks .bracket.is-top{top:3px;height:12px;border-width:4px 4px 0;border-radius:3px 3px 0 0}
+.shoot .marks .bracket.is-left{left:3px;width:12px;border-width:4px 0 4px 4px;border-radius:3px 0 0 3px}
+.shoot .marks .bracket.is-right{right:3px;width:12px;border-width:4px 4px 4px 0;border-radius:0 3px 3px 0}
+.shoot .marks .lines{inset:0;width:100%;height:100%;overflow:hidden}
+.shoot .marks .lines line{vector-effect:non-scaling-stroke;stroke-linecap:round}
+.shoot .marks .straight{stroke:var(--pass);stroke-width:3;filter:drop-shadow(0 0 1.5px #fff)}
+.shoot .marks .leaning{stroke:var(--alert);stroke-width:3;filter:drop-shadow(0 0 1.5px #fff)}
+/* A ruler, not a finding: white with a dark edge, no status color. */
+.shoot .marks .upright{stroke:#fff;stroke-width:2;stroke-dasharray:6 5;filter:drop-shadow(0 0 1px rgba(0,0,0,.8))}
+.shoot .marks .ruler{fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;vector-effect:non-scaling-stroke;filter:drop-shadow(0 0 1px rgba(0,0,0,.8))}
+/* The move: ink with a white edge, the same ink as the headline and Next Shot. */
+.shoot .marks .move path{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.shoot .marks .move .halo{stroke:#fff;stroke-width:6}
+.shoot .marks .move .ink{stroke:var(--move);stroke-width:3}
+.shoot .marks .edge-band.is-left{left:0;top:0;bottom:0;width:12%;background:linear-gradient(90deg,rgba(255,255,255,.85),rgba(255,255,255,0))}
+.shoot .marks .edge-band.is-right{right:0;top:0;bottom:0;width:12%;background:linear-gradient(270deg,rgba(255,255,255,.85),rgba(255,255,255,0))}
+.shoot .marks .edge-band.is-top{left:0;right:0;top:0;height:14%;background:linear-gradient(180deg,rgba(255,255,255,.85),rgba(255,255,255,0))}
+.shoot .marks .edge-band.is-bottom{left:0;right:0;bottom:0;height:14%;background:linear-gradient(0deg,rgba(255,255,255,.85),rgba(255,255,255,0))}
+.shoot .marks .chevrons.is-left{left:8px;top:calc(50% - 42px)}
+.shoot .marks .chevrons.is-right{right:8px;top:calc(50% - 42px);transform:scaleX(-1)}
+.shoot .marks .chevrons.is-top{left:calc(50% - 8px);top:-26px;transform:rotate(90deg)}
+.shoot .marks .chevrons.is-bottom{left:calc(50% - 8px);bottom:-26px;transform:rotate(-90deg)}
+.shoot .marks .turn{left:calc(50% - 20px);top:8px}
+.shoot .marks .turn.is-ccw{transform:scaleX(-1)}
+/* Closer: arrows at the corners point out (they will fill more of the frame); back: they point in. */
+.shoot .marks .corner.is-tl{left:9%;top:9%}
+.shoot .marks .corner.is-tr{right:9%;top:9%}
+.shoot .marks .corner.is-br{right:9%;bottom:9%}
+.shoot .marks .corner.is-bl{left:9%;bottom:9%}
+.shoot .marks .corner.is-closer.is-tl,.shoot .marks .corner.is-back.is-br{transform:scaleX(-1)}
+.shoot .marks .corner.is-closer.is-br,.shoot .marks .corner.is-back.is-tl{transform:scaleY(-1)}
+.shoot .marks .corner.is-closer.is-bl,.shoot .marks .corner.is-back.is-tr{transform:scale(-1,-1)}
+/* Each mark's label sits beside it, on a solid fill so the text keeps its contrast over any photo. */
+.shoot .marks .chip-label{position:absolute;transform:translate(6px,-50%);padding:0 8px;height:20px;line-height:20px;border-radius:999px;color:#fff;font-size:var(--chip);font-weight:600;white-space:nowrap;box-shadow:0 0 0 1.5px #fff}
+.shoot .marks .chip-label.from-right{transform:translate(calc(-100% - 6px),-50%)}
+.shoot .marks .chip-label.edge-bottom,.shoot .marks .chip-label.edge-top{transform:translateX(-50%)}
+.shoot .marks .chip-label.edge-left,.shoot .marks .chip-label.edge-right{transform:translateY(-50%)}
+.shoot .marks .chip-label.is-pass{background:var(--pass)}
+.shoot .marks .chip-label.is-alert{background:var(--alert)}
+.shoot .marks .chip-label.is-ai{background:var(--ai)}
+
+/* Map: behind Show Map. Sideways it takes the words' place; upright it opens as a sheet under the photo.
+   Drawn at true size, so these values are what you see. */
+.shoot .map-panel{display:flex;flex-direction:column;gap:6px}
+.shoot .map-panel-head{order:9;display:flex;align-items:center;gap:12px}
+.shoot .map-panel-head h2{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.shoot .map-panel-tag{display:flex;align-items:center;gap:8px;min-width:0;font-size:var(--footnote);color:var(--secondary)}
+.shoot .map-panel-tag > :first-child{flex:none;white-space:nowrap}
+.shoot .map-panel-tag > span:last-child{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.shoot .map-area{position:relative;flex:1 1 0;min-height:5rem;border:1px solid var(--separator);border-radius:14px;overflow:clip}
+.shoot .map-area .map{inset:6px}
+.shoot .scene-facts{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:2px 14px;font-size:var(--footnote);line-height:1.3;color:var(--secondary)}
+.shoot .scene-facts li{display:inline-flex;align-items:center;gap:5px}
+.shoot .scene-facts .glyph{width:1.25em;height:1.25em}
+.shoot .scene-facts .is-light .glyph{color:var(--light)}
+.shoot .map-sheet{touch-action:none;position:absolute;left:0;right:0;bottom:0;z-index:10;height:min(20rem,42%);box-sizing:border-box;display:flex;flex-direction:column;padding:8px max(20px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));border-radius:20px 20px 0 0;background:var(--surface);box-shadow:0 -1px 0 var(--separator),0 -12px 32px rgba(23,32,27,.14)}
+.shoot .map-sheet::before{content:"";flex:none;align-self:center;width:36px;height:5px;margin-bottom:6px;border-radius:3px;background:#17201b26}
+.shoot .map-sheet .map-panel{flex:1;min-height:0}
+.shoot .map-sheet .map-panel-head{order:0;justify-content:space-between}
+.shoot .map-sheet .map-panel-head h2{position:static;width:auto;height:auto;overflow:visible;clip:auto;margin:0;font-size:1.0625rem;font-weight:600}
+
 .shoot .map{position:absolute;inset:0}
 .shoot .map svg{display:block;overflow:visible}
 .shoot .map text{font-family:inherit;font-size:var(--footnote);font-weight:500;fill:var(--secondary)}
-.shoot .map .target{fill:var(--accent);font-weight:600}
+.shoot .map .target{fill:var(--ai);font-weight:600}
 .shoot .map .sightline{fill:none;stroke:var(--quiet);stroke-width:1.5}
-.shoot .map .route{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-dasharray:6 6;stroke-linecap:round}
-.shoot .map .arrowhead{fill:none;stroke:var(--accent);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.shoot .map .route{fill:none;stroke:var(--move);stroke-width:2.5;stroke-dasharray:6 6;stroke-linecap:round}
+.shoot .map .arrowhead{fill:none;stroke:var(--move);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .shoot .map .badge{fill:var(--surface);stroke:var(--ring);stroke-width:2}
 .shoot .map .subject .badge{fill:#f1f3f2;stroke-width:1.5}
-.shoot .map .suggested .badge{fill:var(--accent-tint);stroke:var(--accent);stroke-width:2.5;stroke-dasharray:5 5}
+.shoot .map .suggested .badge{fill:var(--ai-tint);stroke:var(--ai);stroke-width:2.5;stroke-dasharray:5 5}
 .shoot .map .figure{fill:var(--secondary)}
 .shoot .map .camera-glyph{fill:none;stroke:var(--secondary);stroke-width:2;stroke-linejoin:round}
-.shoot .map .suggested .camera-glyph{stroke:var(--accent)}
+.shoot .map .suggested .camera-glyph{stroke:var(--ai)}
 .shoot .map .measure{font-weight:600;fill:var(--label);paint-order:stroke;stroke:var(--surface);stroke-width:5px;stroke-linejoin:round}
-.shoot .map .measure.move{fill:var(--accent)}
+.shoot .map .measure.move{fill:var(--move)}
 .shoot .map .dimension path{fill:none;stroke:var(--quiet);stroke-width:1.25}
-.shoot .map .angle-arc{fill:none;stroke:var(--accent);stroke-width:1.5;stroke-dasharray:2 4}
+.shoot .map .angle-arc{fill:none;stroke:var(--ai);stroke-width:1.5;stroke-dasharray:2 4}
 .shoot .map .light .ray{fill:none;stroke:var(--light);stroke-width:1.75;stroke-dasharray:1 5;stroke-linecap:round}
 .shoot .map .light-arrowhead{fill:none;stroke:var(--light);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .shoot .map .light-glyph{fill:var(--surface);stroke:var(--light);stroke-width:1.75;stroke-linecap:round}
@@ -78,114 +218,44 @@
 .shoot .map .step{fill:none;stroke:var(--label);stroke-width:2;stroke-linecap:round}
 .shoot .map .step-arrowhead{fill:none;stroke:var(--label);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 
-/* What to tell the person in the photo */
-.shoot .subject-tip{display:flex;gap:10px;align-items:flex-start;margin-top:14px;padding:10px 12px;border-radius:14px;background:var(--fill)}
-.shoot .subject-tip .glyph{width:1.35em;height:1.35em;margin-top:1px;color:var(--secondary)}
-.shoot .subject-tip p{margin:0}
-.shoot .subject-tip .tip-label{font-size:var(--footnote);font-weight:600;color:var(--secondary)}
-.shoot .subject-tip .tip{margin-top:2px;font-size:var(--subhead);line-height:1.35;color:var(--label)}
-.shoot .camera-settings{display:grid;gap:2px;margin:12px 0 0;font-size:var(--footnote);color:var(--secondary)}
-.shoot .camera-settings span:first-child{font-weight:600;color:var(--label)}
-
-/* Suggestion visual: diagram on top, the scene estimates in one line underneath */
-.shoot .visual.scene{display:grid;height:var(--scene-height,100%);grid-template-rows:minmax(var(--map-min-height,0px),1fr) auto auto auto;gap:8px}
-.shoot .visual.scene .subject-tip{margin-top:0}
-.shoot .map-area{position:relative;min-height:0;overflow:clip}
-.shoot .scene-facts{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:var(--footnote);line-height:1.3;color:var(--secondary)}
-.shoot .scene-facts li{display:inline-flex;align-items:center;gap:5px}
-.shoot .scene-facts .glyph{width:1.25em;height:1.25em}
-.shoot .scene-facts .is-light .glyph{color:var(--light)}
-.shoot .scene-facts .estimate{font-weight:600}
-.shoot .easy{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:6px;color:var(--accent)}
-.shoot .easy svg{width:min(150px,30cqi,60cqb);aspect-ratio:1;fill:none;stroke:currentColor;stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
-.shoot .easy .amount{font-size:var(--title2);font-weight:700}
-
 /* Empty state */
 .shoot .empty-state{min-height:100%;display:grid;place-content:center;justify-items:center;gap:6px;padding:8px;text-align:center}
 .shoot .empty-state .glyph{width:44px;height:44px;stroke-width:1.5;color:var(--secondary)}
 .shoot .empty-state h1{margin:6px 0 0;font-size:var(--title2);font-weight:700}
 .shoot .empty-state p{margin:0 0 12px;max-width:24rem;color:var(--secondary)}
 
-/* Buttons */
-.shoot .button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 20px;border-radius:999px;font-weight:600;cursor:pointer;user-select:none}
-.shoot .button.prominent{background:var(--accent);color:#fff}
-.shoot .button.prominent:hover{background:var(--accent-pressed)}
-.shoot .button.secondary{background:var(--fill);color:var(--label)}
+/* One button system: ink-filled for the one most likely action, gray for the rest, all 44 px. */
+.shoot .button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 20px;border-radius:999px;font-weight:600;cursor:pointer;user-select:none;white-space:nowrap}
+.shoot .button .glyph{width:20px;height:20px}
+.shoot .button.prominent{background:var(--move);color:#fff;padding:0 20px 0 16px}
+.shoot .button.prominent:hover{background:var(--move-pressed)}
+.shoot .button.secondary{background:var(--fill);color:var(--label);font-size:var(--subhead);padding:0 16px 0 12px}
 .shoot .button.secondary:hover{background:var(--fill-pressed)}
-.shoot .button.small{min-height:34px;padding:0 14px;font-size:var(--subhead)}
+.shoot .button.is-disabled{opacity:.4;pointer-events:none;cursor:default}
 
-/* Toolbar */
-.shoot .toolbar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;padding-top:8px}
-.shoot .tool{justify-self:start;white-space:nowrap;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px 0 12px;border-radius:999px;background:var(--fill);font-size:var(--subhead);font-weight:600}
-.shoot .tool .glyph{width:1.4em;height:1.4em}
+/* Toolbar: leave (Back, Settings), this photo (Shot details, Hide Marks), next (Spent, Next Shot).
+   Groups are told apart by space, not lines. */
+.shoot .toolbar{display:flex;align-items:center;gap:8px;padding-top:8px}
+.shoot .tool-group{display:flex;align-items:center;gap:8px}
+.shoot .tool-group.photo{margin-left:8px}
+.shoot .tool-group.next{margin-left:auto}
+.shoot .tool{white-space:nowrap;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px 0 12px;border-radius:999px;background:var(--fill);font-size:var(--subhead);font-weight:600;cursor:pointer}
+.shoot .tool .glyph{width:20px;height:20px}
 .shoot .tool:hover{background:var(--fill-pressed)}
 .shoot .tool.round{width:44px;padding:0;justify-content:center}
-.shoot .tool-group{justify-self:end;display:flex;align-items:center;gap:8px}
-.shoot .button.tool{min-height:44px;padding:0 16px;background:var(--fill);color:var(--label);font-size:var(--subhead);white-space:nowrap}
-.shoot .button.tool:hover{background:var(--fill-pressed)}
-.shoot .segmented{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;min-width:10rem;padding:2px;border-radius:999px;background:var(--fill)}
-.shoot .segmented button{min-height:40px;padding:0 18px;border-radius:999px;font-size:var(--footnote);font-weight:600}
-.shoot .segmented button[aria-pressed=true]{background:var(--surface);box-shadow:0 1px 3px #12171526,0 0 0 .5px #12171514}
-
-
-@container stage (max-width:30rem){
-  .shoot .stage-grid{height:auto;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start;--scene-height:auto;--map-min-height:12rem}
-  .shoot .instruction{max-width:none}
-  .shoot .visual{height:14rem}
-}
-@container phone (max-width:36rem){
-  .shoot .toolbar{display:flex;flex-wrap:wrap;justify-content:space-between}
-}
-@container phone (max-height:15rem){
-  .shoot .stage-grid{height:auto;grid-template-columns:1fr}
-  .shoot .visual{display:none}
-  .shoot .segmented{visibility:hidden}
-}
-
-@media (orientation: portrait) {
-  .shoot .rotate-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0; padding: 6px 12px; border-radius: 12px; background: var(--color-warn-soft); font-size: var(--footnote); }
-  .shoot .stage-grid { grid-template-columns: 1fr; grid-template-rows: auto minmax(220px, 1fr); }
-  /* Keep the map and its captions in separate rows when guidance is stacked. */
-  .shoot .stage-grid:has(> .visual.scene) {
-    height: auto;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto;
-    row-gap: 16px;
-    --scene-height: auto;
-    --map-min-height: 12rem;
-  }
+.shoot .toolbar .chip{min-height:44px;padding:0 16px;border:0;border-radius:999px;background:var(--fill);color:var(--label);font-size:var(--subhead);font-weight:600;cursor:pointer}
+.shoot .toolbar .chip:hover{background:var(--fill-pressed)}
+/* Phone upright: two rows, Next Shot across the bottom where the thumb is, with its cost beside it. */
+@container phone (max-aspect-ratio: 1/1){
+  .shoot .toolbar{display:grid;grid-template-columns:auto 1fr;grid-template-areas:"leave photo" "next next";row-gap:8px}
+  .shoot .tool-group.leave{grid-area:leave}
+  .shoot .tool-group.photo{grid-area:photo;justify-self:end;margin-left:0}
+  .shoot .tool-group.next{grid-area:next;margin-left:0}
+  .shoot .tool-group.next > .button{flex:1}
 }
 
 @media(prefers-reduced-motion:no-preference){
-  .shoot .visual.is-busy::after{animation:spin 1s linear infinite}
-  .shoot .button:active,.shoot .tool:active,.shoot .done:active{transform:scale(.97)}
+  .shoot .shot-photo.is-busy::after{animation:spin 1s linear infinite}
+  .shoot .button:active,.shoot .tool:active,.shoot .like:active{transform:scale(.97)}
 }
 @keyframes spin{to{transform:rotate(1turn)}}
-.shoot .button.is-disabled{opacity:.4;pointer-events:none;cursor:default}
-
-/* Landscape phones leave the stage only ~12rem under Safari's bar: tighten so feedback fits without scrolling. */
-.shoot .tool-group.start { justify-self: start; }
-@container stage (max-height: 15rem) {
-  .shoot .instruction h1 { font-size: var(--title2); }
-  .shoot .instruction .eyebrow { margin-bottom: 4px; }
-  .shoot .instruction .reason { margin-top: 6px; font-size: var(--subhead); }
-  .shoot .subject-tip { margin-top: 8px; padding: 6px 10px; }
-  .shoot .subject-tip .tip { font-size: var(--footnote); }
-}
-.shoot .chip { white-space: nowrap; }
-
-/* Your look in this shot: information, not a grade */
-.shoot .look { margin-top: 10px; }
-.shoot .look ul { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: var(--footnote); color: var(--secondary); }
-.shoot .look li.is-showing { color: var(--accent); font-weight: 600; }
-.shoot .look-note { margin: 4px 0 0; font-size: var(--footnote); color: var(--secondary); font-style: italic; }
-.shoot .optional { margin: 10px 0 0; font-size: var(--subhead); line-height: 1.35; color: var(--secondary); }
-.shoot .optional strong { color: var(--label); }
-.shoot .look-explainer { margin: 8px 0 0; font-size: var(--footnote); color: var(--secondary); }
-@container stage (max-height: 15rem) {
-  .shoot .look { margin-top: 6px; }
-  .shoot .optional { margin-top: 6px; font-size: var(--footnote); }
-  .shoot .instruction .actions { margin-top: 8px; }
-}
-.shoot .eyebrow-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.shoot .like { letter-spacing: normal; text-transform: none; font-size: var(--footnote); font-weight: 600; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; min-height: 32px; }

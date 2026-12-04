@@ -10,6 +10,9 @@ type Side = 'left' | 'right' | 'above' | 'below';
 const SIDE_VIEW = new Set<Direction>(['lower', 'raise', 'tilt_up', 'tilt_down']);
 const CAMERA = 27, TARGET = 30, SUBJECT = 26;
 const DIMENSION_TICK = 5;
+// Drawn at true pixel size, but never in a box smaller than this, where badges and labels would run into
+// each other: a smaller box (a sideways phone under Safari's bar) gets the whole drawing scaled down instead.
+const MIN_DRAWN = { width: 260, height: 176 };
 // forward: the direction the camera faces on screen. Top views face up (sideways moves)
 // or right (distance moves, so the move has room); side views face right.
 const LAYOUT: Record<Direction, { forward: Point; subject: Point; from?: Point; to: Point }> = {
@@ -182,7 +185,7 @@ function TiltCue({ at: [x, y], up, angle, reach }: { at: Point; up: boolean; ang
   </g>;
 }
 
-function Diagram({ guidance, width, height }: { guidance: Guidance; width: number; height: number }) {
+function Diagram({ guidance, width, height, scale = 1 }: { guidance: Guidance; width: number; height: number; scale?: number }) {
   const { direction } = guidance;
   const layout = LAYOUT[direction] ?? LAYOUT.hold;
   const at = ([x, y]: Point): Point => [Math.round(x * width), Math.round(y * height)];
@@ -232,7 +235,7 @@ function Diagram({ guidance, width, height }: { guidance: Guidance; width: numbe
     if (point) { lights.push({ light, at: point }); occupied.push([...point, 16]); }
   }
 
-  return <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height} aria-hidden="true">
+  return <svg viewBox={`0 0 ${width} ${height}`} width={width * scale} height={height * scale} aria-hidden="true">
     <defs>
       <marker id="shoot-arrow" markerUnits="userSpaceOnUse" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="12" markerHeight="12" orient="auto"><path className="arrowhead" d="M2 1 8 5 2 9" /></marker>
       <marker id="shoot-light-arrow" markerUnits="userSpaceOnUse" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="10" markerHeight="10" orient="auto"><path className="light-arrowhead" d="M2 1 8 5 2 9" /></marker>
@@ -259,7 +262,10 @@ export function GuidanceMap({ guidance }: { guidance: Guidance }) {
   const step = guidance.subject.step ? ` The subject steps ${guidance.subject.step === 'closer' ? 'toward you' : guidance.subject.step === 'back' ? 'back' : `to your ${guidance.subject.step}`}.` : '';
   return (
     <div className="map" ref={box} role="img" aria-label={`${view} view: ${TITLES[guidance.direction]}${step} Positions and distances are estimates from your last shot, not measurements.`}>
-      {size && size.width > 0 && size.height > 0 && <Diagram guidance={guidance} width={size.width} height={size.height} />}
+      {size && size.width > 0 && size.height > 0 && (() => {
+        const scale = Math.min(1, size.width / MIN_DRAWN.width, size.height / MIN_DRAWN.height);
+        return <Diagram guidance={guidance} width={size.width / scale} height={size.height / scale} scale={scale} />;
+      })()}
     </div>
   );
 }

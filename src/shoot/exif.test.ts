@@ -79,3 +79,10 @@ it('formats shutter speed as a fraction only for fast exposures', () => {
   expect(cameraSettings({ exposure: 0.8 })['Shutter speed']).toBe('0.8 s');
   expect(cameraSettings({ exposure: 1 / 250 })['Shutter speed']).toBe('1/250 s');
 });
+
+it('flags a handheld shutter slower than 1/focal length', () => {
+  expect(cameraSettings({ exposure: 1 / 30, focalLength: 85 })['Handheld shake risk']).toBe('1/30 s is slower than 1/85 s (1/focal-length rule)');
+  // The 35 mm equivalent wins over the real focal length: 1/60 s is fast enough for 50 mm.
+  expect(cameraSettings({ exposure: 1 / 60, focalLength: 33, focal35: 50 })['Handheld shake risk']).toBeUndefined();
+  expect(cameraSettings({ exposure: 1 / 30 })['Handheld shake risk']).toBeUndefined();
+});
