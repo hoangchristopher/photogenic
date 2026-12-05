@@ -3,6 +3,8 @@
 // Photo-first (docs/design/canvas, R-* boards): once there is a shot it never leaves the screen, with
 // what the app found drawn on it; the words sit beside it (phone sideways) or under it (phone upright).
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { defaultConcepts } from '../lib/level';
+import type { StyleProfile } from '../shared/style-profile';
 import { AiTag } from '../components/AiTag';
 import { CostBadge } from '../components/CostBadge';
 import { openSettings } from '../lib/events';
@@ -74,16 +76,23 @@ function useTall(ref: RefObject<HTMLElement | null>): boolean {
   return tall;
 }
 
-export function Shoot() {
+const quickProfile: StyleProfile = {
+  version: 1, id: 'one-shot-v1', name: 'Clear subject and framing', createdAt: '',
+  user: { level: 'beginner', concepts: defaultConcepts(), gear: null }, genreSettings: [],
+  themes: [{ id: 'clear-subject', name: 'Clear subject', summary: 'Keep the intended subject easy to see.', lookFor: 'A distinct subject in the frame', adjustments: [] }],
+};
+
+export function Shoot({ quick = false }: { quick?: boolean }) {
   const { state } = useSession();
-  const profile = state.profile;
+  const profile = quick ? quickProfile : state.profile;
   const gear = state.about?.gear ?? null;
   const [shot, setShot] = useState<Shot | null>(null);
+  const [previous, setPrevious] = useState<Shot | null>(null);
   const [result, setResult] = useState<{ guidance: Guidance; meta: CallMeta } | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [sheet, setSheet] = useState<null | 'shot' | 'settings'>(null);
+  const [sheet, setSheet] = useState<null | 'shot' | 'settings' | 'compare'>(null);
   const [marksHidden, setMarksHidden] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const [imageRatio, setImageRatio] = useState<number | null>(null);
@@ -107,6 +116,8 @@ export function Shoot() {
   useEffect(() => setImageRatio(null), [shot]);
   // Fetch the person finder while the user lines up the first shot, so that shot doesn't wait for it.
   useEffect(() => preloadPose(), []);
+
+  useEffect(() => () => { if (previous) URL.revokeObjectURL(previous.url); }, [previous]);
 
   const activeThemes = profile ? profile.themes.filter((t) => !off.includes(t.id)) : [];
   // The coach's answer, with its level check replaced by the phone's measurement when there is one.
@@ -182,6 +193,7 @@ export function Shoot() {
         return;
       }
       currentId.current = next.id;
+      if (shot && shot.id !== next.id) setPrevious({ ...shot, url: URL.createObjectURL(shot.file) });
       setShot(next);
       setOpening(null);
       setResult(null);
@@ -317,7 +329,7 @@ export function Shoot() {
       {/* Grouped by job: leave this screen, this photo, then the next shot and what it costs. */}
       <nav className="toolbar" aria-label="Controls">
         <div className="tool-group leave">
-          <button type="button" className="tool round" aria-label="Back" onClick={() => navigate('/saved')}><Glyph name="back" /></button>
+          <button type="button" className="tool round" aria-label="Back" onClick={() => navigate(quick ? '/' : '/saved')}><Glyph name="back" /></button>
           <button type="button" className="tool round" aria-label="Shoot settings" onClick={() => setSheet('settings')}><Glyph name="gear" /></button>
         </div>
         {shot && (
@@ -341,7 +353,9 @@ export function Shoot() {
         <Sheet title="Shot Details" onClose={() => setSheet(null)}>
           {shot ? (
             <div className="grid gap-4 sm:grid-cols-2">
-              <img key={shot.url} src={shot.url} alt="Your last shot" className="w-full rounded-xl" />
+              <div><img key={shot.url} src={shot.url} alt="Your last shot" className="w-full rounded-xl" />
+                <p className="break-all">{shot.file.name}</p>
+                {previous && <button type="button" className="btn-secondary min-h-11" onClick={() => setSheet('compare')}>Compare last two shots</button>}</div>
               <div className="space-y-2 text-sm">
                 <p className="eyebrow">{result ? <AiTag /> : busy ? 'Looking at it…' : 'Not coached yet'}</p>
                 <h3 className="text-lg font-bold">{guidance ? title(guidance) : 'No suggestion yet.'}</h3>
@@ -367,6 +381,12 @@ export function Shoot() {
         </Sheet>
       )}
 
+      {sheet === 'compare' && previous && shot && <Sheet title="Compare last two shots" onClose={() => setSheet(null)}>
+        <div className="grid grid-cols-2 gap-2">{[previous, shot].map((item, index) => <figure key={item.id}>
+          <img src={item.url} alt={index ? 'Current shot' : 'Previous shot'} className="max-h-[48dvh] w-full object-contain" />
+          <figcaption className="break-all">{index ? 'Current' : 'Previous'} · {item.file.name}{liked.has(item.id) && ' · Liked'}</figcaption>
+        </figure>)}</div>
+      </Sheet>}
       {sheet === 'settings' && (
         <Sheet title="Shoot settings" onClose={() => setSheet(null)}>
           <label className="flex items-center justify-between gap-3 py-2 text-sm font-semibold">
@@ -386,7 +406,7 @@ export function Shoot() {
           </fieldset>
           {profile.goal && <p className="hint">Your goal: “{profile.goal}”</p>}
           <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" className="btn-secondary" onClick={() => navigate('/confirm')}>Edit style</button>
+            <button type="button" className="btn-secondary" onClick={() => navigate(quick ? '/' : '/confirm')}>{quick ? 'Plan a style' : 'Edit style'}</button>
             <button type="button" className="btn-secondary" onClick={() => { setSheet(null); openSettings(); }}>Key &amp; model</button>
           </div>
         </Sheet>

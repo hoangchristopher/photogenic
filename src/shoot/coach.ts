@@ -30,7 +30,7 @@ export async function coachPhoto(file: Blob, settings: CameraSettings, profile: 
     throw new PhotoOpenError();
   }
   const { value, meta } = await chatJSON(
-    { op: 'coach', system: coachSystem(profile), user: coachUser(image, settings), timeoutMs: COACH_TIMEOUT_MS },
+    { op: 'coach', photoName: file instanceof File ? file.name : undefined, system: coachSystem(profile), user: coachUser(image, settings), timeoutMs: COACH_TIMEOUT_MS },
     readGuidance,
   );
   return { guidance: value, meta };

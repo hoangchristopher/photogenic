@@ -148,6 +148,8 @@ export function Select() {
         </div>
       )}
 
+      {selected.length === 1 && <p className="hint">Add a second reference with a detail you like in both, such as similar framing or light. To get feedback on a single shot, use the one-shot option on the home screen.</p>}
+      {chosen.length > 0 && <details className="card"><summary>Review selected photos ({chosen.length})</summary><ol className="list-decimal pl-5">{chosen.map(p => <li key={p.id} className="break-all">{p.name}</li>)}</ol></details>}
       {library.length === 0 ? (
         <p className="card text-center text-sm text-muted">No photos yet.</p>
       ) : (

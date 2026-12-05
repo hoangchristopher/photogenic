@@ -43,6 +43,7 @@ export function Inspect({ index }: { index: number }) {
       <header className="space-y-1">
         <p className="eyebrow">Inspect · photo {i + 1} of {photos.length} · {photo.name}</p>
         <h1 className="text-2xl font-bold">Where your themes show up</h1>
+        <p className="hint">These are style references. Confirm your themes to start shooting and choose which new shots to keep.</p>
       </header>
 
       <PhotoMarkers key={photo.id} src={photo.full} alt={`Reference photo ${i + 1}`} markers={pins} active={active} onSelect={setActive} />

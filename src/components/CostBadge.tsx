@@ -19,13 +19,13 @@ export function CostBadge({ placement = 'below' }: { placement?: 'below' | 'abov
             <ul className="max-h-64 space-y-1 overflow-auto">
               {log.map((e, i) => (
                 <li key={i} className="flex justify-between gap-2">
-                  <span>{e.op} · {e.model.split('/').pop()}</span>
+                  <span className="min-w-0 break-all">{e.op}{e.photoName && ` · ${e.photoName}`} · {e.model.split('/').pop()}</span>
                   <span className="tabular-nums">{secs(e.ms)} · {e.tokensIn != null || e.tokensOut != null ? `${(e.tokensIn ?? 0) + (e.tokensOut ?? 0)} tok · ` : ''}{money(e.cost)}</span>
                 </li>
               ))}
             </ul>
           )}
-          <p className="mt-2 text-muted">A dash means the provider did not report the cost.</p>
+          <p className="mt-2 text-muted">Opening Shot details or comparing photos adds no charge. A dash means the provider did not report the cost.</p>
         </div>
       )}
     </div>
