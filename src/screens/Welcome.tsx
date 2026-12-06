@@ -32,6 +32,7 @@ export function Welcome() {
       <p className="lead">
         Pick photos you admire. PhotoGENic points out what they have in common, shows you where it appears, and turns the parts you choose into advice for your next shoot.
       </p>
+      <p className="hint">You can browse before uploading. Analysis sends a smaller copy of your selected photos to your configured AI provider.</p>
       <ol className="space-y-2">
         {STEPS.map((s, i) => (
           <li key={s} className="flex gap-3 text-sm">
@@ -49,6 +50,7 @@ export function Welcome() {
         <button type="button" className={resume ? 'btn-secondary' : 'btn-primary'} onClick={start}>
           {resume ? 'Start over' : 'Start'}
         </button>
+        <button type="button" className="btn-secondary" onClick={() => navigate('/shoot/quick')}>Get feedback on one shot</button>
       </div>
     </div>
   );

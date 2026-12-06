@@ -562,3 +562,29 @@ it('hides the old shot and its advice while opening the next file', async () => 
   await screen.findByRole('heading', { name: 'Move a little left.' });
   expect(vi.mocked(coachPhoto).mock.calls[1][0]).toBe(second);
 });
+
+it('opens quick coaching without a saved profile and returns home', async () => {
+  window.location.hash = '#/shoot/quick';
+  renderWithSession(<Shoot quick />, synthesizedState());
+  expect(screen.getByText(/Coaching toward/)).toHaveTextContent('Clear subject and framing');
+  await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(window.location.hash).toBe('#/');
+});
+
+it('compares distinct shots with their filenames and liked state without another call', async () => {
+  vi.mocked(coachPhoto).mockResolvedValue(left());
+  renderWithSession(<Shoot />, withProfile());
+  await userEvent.upload(screen.getByLabelText('Add Photo'), photo('first.jpg'));
+  await userEvent.click(await screen.findByRole('button', { name: 'I Like This One' }));
+  await userEvent.upload(screen.getByLabelText('Next Shot'), photo('first.jpg'));
+  await userEvent.click(screen.getByRole('button', { name: 'Shot details' }));
+  expect(screen.queryByRole('button', { name: 'Compare last two shots' })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+  await userEvent.upload(screen.getByLabelText('Next Shot'), photo('second.jpg'));
+  await screen.findByRole('heading', { name: 'Move a little left.' });
+  await userEvent.click(screen.getByRole('button', { name: 'Shot details' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Compare last two shots' }));
+  expect(screen.getByText('Previous · first.jpg · Liked')).toBeInTheDocument();
+  expect(screen.getByText('Current · second.jpg')).toBeInTheDocument();
+  expect(coachPhoto).toHaveBeenCalledTimes(2);
+});

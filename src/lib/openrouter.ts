@@ -23,6 +23,7 @@ export class ApiError extends Error {
 
 // ---- Cost log (sessionStorage so a refresh keeps the session total) ----------
 export interface CostEntry {
+  photoName?: string;
   op: string;
   model: string;
   ms: number;
@@ -100,6 +101,7 @@ export function hasKey(): boolean {
 export type ContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
 
 export interface ChatRequest {
+  photoName?: string;
   op: string;
   system: string;
   user: string | ContentPart[];
@@ -180,6 +182,7 @@ async function chatOnce(req: ChatRequest, extraSystem: string, settings: ReturnT
   const cost = typeof usage.cost === 'number' ? usage.cost : null;
   record({
     op: req.op,
+    photoName: req.photoName,
     model: usedModel,
     ms,
     cost,
