@@ -27,6 +27,20 @@ function standing({ x = 0.5, shoulders = 0.3, torso = 0.25, aspect = 1, seen = (
 const shouldersFor = (joint: number, offset = 0, torso = 0.25) => 1 + offset * torso - STANDING[joint][1] * torso;
 const joints = (body: Body, aspect = 1) => cropIssues(body, aspect).map((c) => `${c.joint}@${c.edge}`);
 
+
+// The pose model's real output for a tight headshot (only the face and shoulders in the frame; 600×800,
+// picsum.photos id 1027). Everything below the shoulders is a guess it can't see: hips two frames below the
+// photo, feet four frames down and off to the right.
+const HEADSHOT_ASPECT = 0.75;
+const HEADSHOT: Body = [
+  [0.523, 0.507, 1], [0.595, 0.409, 1], [0.649, 0.402, 1], [0.699, 0.395, 1], [0.468, 0.425, 1], [0.436, 0.429, 1],
+  [0.401, 0.434, 1], [0.79, 0.421, 1], [0.422, 0.471, 1], [0.643, 0.607, 1], [0.494, 0.615, 1], [0.969, 0.801, 0.96],
+  [0.395, 0.853, 0.96], [1.423, 1.238, 0.43], [0.313, 1.29, 0.04], [0.967, 0.985, 0.39], [0.373, 1.13, 0.12], [0.884, 0.919, 0.43],
+  [0.342, 1.099, 0.19], [0.868, 0.879, 0.5], [0.365, 1.075, 0.24], [0.877, 0.92, 0.46], [0.41, 1.095, 0.24], [1.317, 2.01, 0],
+  [0.673, 2.034, 0], [1.387, 2.954, 0.01], [0.761, 2.975, 0], [1.486, 3.804, 0], [0.911, 3.814, 0], [1.555, 3.939, 0],
+  [0.95, 3.935, 0], [1.362, 4.016, 0], [0.878, 4.067, 0],
+].map(([x, y, visibility]) => ({ x, y, visibility }));
+
 describe('cropIssues', () => {
   it('finds nothing when the whole person is in the frame', () => {
     expect(joints(standing())).toEqual([]);
@@ -87,6 +101,33 @@ describe('cropIssues', () => {
     expect(joints(standing({ x: 1.01 }))[0]).toBe('half@right');
     expect(joints(standing({ x: -0.01 }))[0]).toBe('half@left');
     expect(joints(standing({ x: 0.97, torso: 0.4 }))).not.toContain('half@right');
+  });
+
+  it('leaves a headshot alone: no joint guessed far outside the frame counts as cut', () => {
+    expect(joints(HEADSHOT, HEADSHOT_ASPECT)).toEqual([]);
+  });
+
+  it('does not call hands cut off in a shoulders-up shot, where the arms are out of the frame', () => {
+    // Bottom edge just below the shoulders. The model can't see the arms; it guesses the elbows below the frame and
+    // the hands folded up just past the bottom edge.
+    const torso = 0.6;
+    const body = standing({ torso, shoulders: 1 - 0.25 * torso, seen: (i) => (i >= 13 ? 0.05 : 0.99) });
+    for (const i of [13, 14]) body[i] = { ...body[i], y: 1.3 };
+    for (const i of [15, 16, 17, 18, 19, 20, 21, 22]) body[i] = { ...body[i], y: 1.04 };
+    expect(joints(body)).toEqual([]);
+  });
+
+  it('still calls a hand cut off when the forearm leading to it is in the photo', () => {
+    // Waist-up, arms hanging: the elbows are in and seen, the wrists just past the bottom edge.
+    expect(joints(standing({ shoulders: shouldersFor(15, 0.04) }))).toContain('hand@bottom');
+  });
+
+  it('does not call a shoulders-up shot cut in half because of hips guessed below the frame', () => {
+    // Off-center to the right, shoulders in. The unseen hips are guessed below the photo, past the right edge.
+    const torso = 0.6;
+    const body = standing({ x: 0.7, torso, shoulders: 1 - 0.25 * torso, seen: (i) => (i >= 13 ? 0.05 : 0.99) });
+    for (const i of [23, 24]) body[i] = { ...body[i], x: 1.08 };
+    expect(joints(body)).toEqual([]);
   });
 
   it('says where the edge cuts, as a point on that edge', () => {

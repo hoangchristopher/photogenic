@@ -140,6 +140,9 @@ const EDGES: Edge[] = ['bottom', 'top', 'right', 'left'];
 // inside, or not too far past it), across the edge, widened for the body around the joints.
 const BODY = [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32];
 const NEAR = 0.35, FAR = 1, WIDEN = 0.15; // in torsos
+// A point is at an edge only when it lies beside it, within this much of its ends: a foot the model guesses
+// three frames below a headshot is past the right edge's line, but not at the right edge.
+const BESIDE = 0.25; // in torsos
 
 interface XY { x: number; y: number }
 const mid = (a: XY, b: XY): XY => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
@@ -180,6 +183,11 @@ export function cropIssues(body: Body, aspect = 1): CropIssue[] {
     return out;
   };
 
+  const beside = (p: XY, edge: Edge) => {
+    const margin = BESIDE * torso;
+    return edge === 'top' || edge === 'bottom' ? p.x >= -margin && p.x <= aspect + margin : p.y >= -margin && p.y <= 1 + margin;
+  };
+  const inFrame = (p: XY) => EDGES.every((e) => past(p, e) < 0);
   const across = (edge: Edge, p: XY) => (edge === 'top' || edge === 'bottom' ? p.x / aspect : p.y);
   const stretch = (edge: Edge, points: XY[], widen = WIDEN): [number, number] => {
     const along = points.map((p) => across(edge, p));
@@ -194,9 +202,12 @@ export function cropIssues(body: Body, aspect = 1): CropIssue[] {
 
   const issues: CropIssue[] = [];
   // Half the person: a side edge runs down through their body, with the middle of their shoulders or hips
-  // out of the frame and the rest of them in. (One shoulder out, as in a tight portrait, isn't half.)
+  // out of the frame and the rest of them in. (One shoulder out, as in a tight portrait, isn't half.) Only a
+  // middle that lies beside that edge counts: in a shoulders-up shot the hips are guesses below the photo.
   const torsoPoints = [11, 12, 23, 24].map(at);
-  const split = (['left', 'right'] as Edge[]).find((e) => torsoPoints.some((p) => past(p, e) < 0) && Math.max(past(shoulders, e), past(hips, e)) > 0);
+  const split = (['left', 'right'] as Edge[]).find(
+    (e) => torsoPoints.some((p) => past(p, e) < 0) && Math.max(-Infinity, ...[shoulders, hips].filter((p) => beside(p, e)).map((p) => past(p, e))) > 0,
+  );
   // The edge runs down their whole body, from the head to the lowest joint.
   if (split) issues.push({ joint: 'half', edge: split, at: onEdge(shoulders, split), span: stretch(split, [0, 11, 12, 23, 24, 25, 26, 27, 28].map((i) => where(i).p), 0.1) });
 
@@ -212,12 +223,17 @@ export function cropIssues(body: Body, aspect = 1): CropIssue[] {
   for (const { joint, sides, before, after, end } of LIMBS) {
     const hit = sides
       .filter(([p, j]) => dist(where(p).p, where(j).p) >= LIMB_MIN * torso)
-      .flatMap(([, j, ...rest]) =>
-        EDGES.map((edge) => ({ edge, joint: where(j), jp: past(where(j).p, edge), np: Math.max(...rest.map((n) => past(where(n).p, edge))) })),
+      .flatMap(([p, j, ...rest]) =>
+        EDGES.map((edge) => ({ edge, from: where(p), joint: where(j), jp: past(where(j).p, edge), np: Math.max(...rest.map((n) => past(where(n).p, edge))) })),
       )
       // The rest of the limb leaves the frame (for a hand or foot, so does all of it once the wrist or ankle
-      // is out), and the joint is on the edge: just outside it, or just inside and trusted to be there.
-      .find(({ jp, np, joint: { trusted } }) => ((np > OUT * torso && np > jp) || (end && jp > 0)) && jp <= before * torso && jp >= -after * torso && (jp > 0 || trusted));
+      // is out), and the joint is on the edge: beside it, just outside it or just inside and trusted to be
+      // there. A hand or foot is only cut off when the forearm or shin leading to it is in the photo and
+      // seen: in a shoulders-up shot the arms are out of the frame, so there is no hand to cut.
+      .find(({ edge, from, jp, np, joint: { p: jointAt, trusted } }) =>
+        beside(jointAt, edge) &&
+        (!end || (from.trusted && inFrame(from.p))) &&
+        ((np > OUT * torso && np > jp) || (end && jp > 0)) && jp <= before * torso && jp >= -after * torso && (jp > 0 || trusted));
     if (hit) issues.push({ joint, edge: hit.edge, at: onEdge(hit.joint.p, hit.edge), span: spanAt(hit.edge, hit.joint.p) });
   }
   return issues;
