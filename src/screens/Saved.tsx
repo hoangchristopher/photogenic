@@ -39,7 +39,7 @@ export function Saved() {
             navigate('/');
           }}
         >
-          Start over
+          Back to Home
         </button>
       </div>
       <p className="hint">{sessionTotal() === null ? 'The provider did not report the full session cost.' : `AI calls for this session cost ${money(sessionTotal())}.`}</p>

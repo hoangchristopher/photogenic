@@ -33,7 +33,7 @@ it('shows the goal in the profile card when the profile has one', () => {
   expect(screen.getByText('Your goal: “Portraits at dusk”')).toBeInTheDocument();
 });
 
-it('Start over clears the cost log so the next run starts at zero', async () => {
+it('Back to Home clears the cost log so the next run starts at zero', async () => {
   resetCostLog();
   saveSettings({ apiKey: 'sk-or-test' });
   const body = { model: 'm', choices: [{ message: { content: '{}' } }], usage: { cost: 0.001 } };
@@ -41,8 +41,9 @@ it('Start over clears the cost log so the next run starts at zero', async () => 
   await chatJSON({ op: 'x', system: 's', user: 'u' }, (raw) => raw);
   expect(getCostLog()).toHaveLength(1);
   renderWithSession(<Saved />, withProfile());
-  await userEvent.click(screen.getByRole('button', { name: 'Start over' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Back to Home' }));
   expect(getCostLog()).toHaveLength(0);
+  expect(window.location.hash).toBe('#/');
 });
 
 it('Back returns to /confirm', async () => {
