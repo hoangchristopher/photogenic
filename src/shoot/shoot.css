@@ -243,7 +243,16 @@
 .shoot .tool .glyph{width:20px;height:20px}
 .shoot .tool:hover{background:var(--fill-pressed)}
 .shoot .tool.round{width:44px;padding:0;justify-content:center}
-.shoot .toolbar .chip{min-height:44px;padding:0 16px;border:0;border-radius:999px;background:var(--fill);color:var(--label);font-size:var(--subhead);font-weight:600;cursor:pointer}
+.shoot .tool .count{min-width:1.5em;padding:0 6px;border-radius:999px;background:var(--move);color:#fff;font-size:var(--footnote);line-height:1.5;text-align:center}
+/* Finish Shoot: liked shots, all checked, saved together. */
+.shoot .keeper-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(7rem,1fr));gap:8px}
+.shoot .keeper{position:relative;display:block;overflow:hidden;border-radius:12px;background:var(--fill);cursor:pointer}
+.shoot .keeper img{display:block;width:100%;aspect-ratio:1;object-fit:cover;transition:opacity .15s}
+.shoot .keeper.is-off img{opacity:.35}
+.shoot .keeper input{position:absolute;top:8px;right:8px;width:24px;height:24px;cursor:pointer}
+.shoot .keeper-actions{position:sticky;bottom:-20px;margin:12px -20px -20px;padding:12px 20px 20px;display:grid;gap:8px;background:var(--surface);box-shadow:0 -1px 0 var(--separator)}
+.shoot .tool.finish{padding:0 12px 0 16px}
+.shoot .toolbar .chip{white-space:nowrap;min-height:44px;padding:0 16px;border:0;border-radius:999px;background:var(--fill);color:var(--label);font-size:var(--subhead);font-weight:600;cursor:pointer}
 .shoot .toolbar .chip:hover{background:var(--fill-pressed)}
 /* Phone upright: two rows, Next Shot across the bottom where the thumb is, with its cost beside it. */
 @container phone (max-aspect-ratio: 1/1){

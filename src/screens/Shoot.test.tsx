@@ -1,11 +1,12 @@
 // src/screens/Shoot.test.tsx
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../lib/openrouter';
 import { buildProfile } from '../lib/profile';
 import { coachPhoto, hashFile, PhotoOpenError } from '../shoot/coach';
 import { readGuidance } from '../shoot/guidance';
+import { clearKeepers, forgetKeepersInMemoryForTests } from '../shoot/keepers';
 import { measuredSettings, measureShot, type Measured } from '../shoot/measure';
 import type { SessionState } from '../state/session';
 import { synthesisFixture, synthesizedState } from '../test/fixtures';
@@ -36,9 +37,10 @@ const phone: AboutAnswers = { gear: { kind: 'phone', lenses: [] }, concepts: def
 const camera: AboutAnswers = { gear: { kind: 'camera', lenses: [] }, concepts: defaultConcepts(), skipped: false };
 const photo = (name = 'a.jpg') => new File(['bytes-' + name], name, { type: 'image/jpeg' });
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetAllMocks();
   resetCoachedForTests();
+  await clearKeepers();
   vi.mocked(hashFile).mockImplementation(async (f) => (f as File).name);
   vi.mocked(measureShot).mockResolvedValue({ measured: null, settings: {} });
   URL.createObjectURL = vi.fn(() => 'blob:shot');
@@ -587,4 +589,122 @@ it('compares distinct shots with their filenames and liked state without another
   expect(screen.getByText('Previous · first.jpg · Liked')).toBeInTheDocument();
   expect(screen.getByText('Current · second.jpg')).toBeInTheDocument();
   expect(coachPhoto).toHaveBeenCalledTimes(2);
+});
+
+describe('finishing the shoot', () => {
+  const nav = navigator as Navigator & { share?: unknown; canShare?: unknown };
+  const canShare = (share: ReturnType<typeof vi.fn>) => Object.assign(nav, { share, canShare: () => true });
+  afterEach(() => {
+    delete nav.share;
+    delete nav.canShare;
+    vi.restoreAllMocks();
+  });
+
+  async function likeShots(...names: string[]) {
+    vi.mocked(coachPhoto).mockResolvedValue(left());
+    const view = renderWithSession(<Shoot />, withProfile());
+    for (const [i, name] of names.entries()) {
+      await userEvent.upload(screen.getByLabelText(i ? 'Next Shot' : 'Add Photo'), photo(name));
+      await screen.findByRole('heading', { name: 'Move a little left.' });
+      await userEvent.click(screen.getByRole('button', { name: 'I Like This One' }));
+    }
+    return view;
+  }
+  const openReview = async (count: number) => {
+    await userEvent.click(await screen.findByRole('button', { name: `Finish Shoot, ${count} liked` }));
+    return screen.getByRole('dialog', { name: 'Finish Shoot' });
+  };
+
+  it('shows no Finish Shoot button until a shot is liked', async () => {
+    vi.mocked(coachPhoto).mockResolvedValue(left());
+    renderWithSession(<Shoot />, withProfile());
+    await userEvent.upload(screen.getByLabelText('Add Photo'), photo('one.jpg'));
+    await screen.findByRole('heading', { name: 'Move a little left.' });
+    expect(screen.queryByRole('button', { name: /Finish Shoot/ })).toBeNull();
+  });
+
+  it('opens with every liked shot checked and saves only the ones left checked', async () => {
+    const share = vi.fn().mockResolvedValue(undefined);
+    canShare(share);
+    await likeShots('one.jpg', 'two.jpg', 'three.jpg');
+    const review = await openReview(3);
+    const boxes = within(review).getAllByRole('checkbox');
+    expect(boxes.map((b) => [b.getAttribute('aria-label'), (b as HTMLInputElement).checked])).toEqual([
+      ['Keep one.jpg', true], ['Keep two.jpg', true], ['Keep three.jpg', true],
+    ]);
+    await userEvent.click(within(review).getByRole('checkbox', { name: 'Keep two.jpg' }));
+    await userEvent.click(within(review).getByRole('button', { name: 'Save 2 Photos' }));
+    expect((share.mock.calls[0]![0] as { files: File[] }).files.map((f) => f.name)).toEqual(['one.jpg', 'three.jpg']);
+    expect(await within(review).findByText('Saved 2 photos.')).toBeInTheDocument();
+    expect(coachPhoto).toHaveBeenCalledTimes(3);
+  });
+
+  it('cannot save with every photo unchecked', async () => {
+    await likeShots('one.jpg');
+    const review = await openReview(1);
+    await userEvent.click(within(review).getByRole('checkbox', { name: 'Keep one.jpg' }));
+    expect(within(review).getByRole('button', { name: 'Save 0 Photos' })).toBeDisabled();
+  });
+
+  it('keeps everything when the share sheet is closed without saving', async () => {
+    canShare(vi.fn().mockRejectedValue(new DOMException('closed', 'AbortError')));
+    await likeShots('one.jpg');
+    const review = await openReview(1);
+    await userEvent.click(within(review).getByRole('button', { name: 'Save 1 Photo' }));
+    expect(within(review).queryByRole('alert')).toBeNull();
+    expect(within(review).getByRole('checkbox', { name: 'Keep one.jpg' })).toBeChecked();
+  });
+
+  it('says so when the share sheet cannot open', async () => {
+    canShare(vi.fn().mockRejectedValue(new DOMException('too much', 'NotAllowedError')));
+    await likeShots('one.jpg');
+    const review = await openReview(1);
+    await userEvent.click(within(review).getByRole('button', { name: 'Save 1 Photo' }));
+    expect(await within(review).findByRole('alert')).toHaveTextContent('Couldn’t open the share sheet.');
+  });
+
+  it('asks before clearing photos that were never saved', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await likeShots('one.jpg', 'two.jpg');
+    const review = await openReview(2);
+    await userEvent.click(within(review).getByRole('button', { name: 'Done, Clear This Shoot' }));
+    expect(confirm).toHaveBeenCalledWith('Clear 2 liked photos without saving them?');
+    expect(screen.getByRole('dialog', { name: 'Finish Shoot' })).toBeInTheDocument();
+    confirm.mockReturnValue(true);
+    await userEvent.click(within(review).getByRole('button', { name: 'Done, Clear This Shoot' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Finish Shoot/ })).toBeNull());
+    expect(screen.getByRole('button', { name: 'I Like This One' })).toBeInTheDocument();
+  });
+
+  it('clears without asking once the photos are saved', async () => {
+    canShare(vi.fn().mockResolvedValue(undefined));
+    const confirm = vi.spyOn(window, 'confirm');
+    await likeShots('one.jpg');
+    const review = await openReview(1);
+    await userEvent.click(within(review).getByRole('button', { name: 'Save 1 Photo' }));
+    await within(review).findByText('Saved 1 photo.');
+    await userEvent.click(within(review).getByRole('button', { name: 'Done, Clear This Shoot' }));
+    expect(confirm).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Finish Shoot/ })).toBeNull());
+  });
+
+  it('downloads the photos on a browser that cannot share them', async () => {
+    const names: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
+    await likeShots('one.jpg', 'two.jpg');
+    const review = await openReview(2);
+    await userEvent.click(within(review).getByRole('button', { name: 'Save 2 Photos' }));
+    expect(names).toEqual(['one.jpg', 'two.jpg']);
+    expect(await within(review).findByText('Downloaded 2 photos.')).toBeInTheDocument();
+  });
+
+  it('remembers liked shots after a reload', async () => {
+    const { unmount } = await likeShots('one.jpg');
+    await screen.findByRole('button', { name: 'Finish Shoot, 1 liked' });
+    unmount();
+    resetCoachedForTests();
+    forgetKeepersInMemoryForTests();
+    renderWithSession(<Shoot />, withProfile());
+    expect(await screen.findByRole('button', { name: 'Finish Shoot, 1 liked' })).toBeInTheDocument();
+  });
 });

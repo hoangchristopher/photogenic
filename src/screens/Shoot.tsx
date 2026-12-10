@@ -17,6 +17,8 @@ import { exposureSummary } from '../shoot/exposure';
 import { instructionText, instructionTitle, isLeveling, lookVerdict, type Guidance } from '../shoot/guidance';
 import { DISTANCE_KEY, FOCUS_KEY, FRAMING_KEY, LEVEL_KEY, measuredFix, measureShot, withMeasuredLevel, type Measured } from '../shoot/measure';
 import { CropGuide } from '../shoot/CropGuide';
+import { FinishShoot } from '../shoot/FinishShoot';
+import { addKeeper, clearKeepers, loadKeepers, type Keeper } from '../shoot/keepers';
 import { Glyph, hasMap, Instruction, LOOK_EXPLAINER, LookList, MapPanel, MeasuredTag, PhotoButton, photoLabel, Sheet, SubjectTip } from '../shoot/parts';
 import { markList, ShotPhoto, type ShotMode } from '../shoot/PhotoMarks';
 import { preloadPose } from '../shoot/pose';
@@ -36,7 +38,8 @@ interface Problem { title: string; text: string; action: 'settings' | 'credit' |
 // Memory-only: survives leaving and re-entering the screen, never persisted. Keyed by photo + style +
 // switched-off themes, so the same photo coached toward a different style is asked again.
 const coached = new Map<string, Record_>();
-// Photos the user marked "I like this one" (their call overrules the coach).
+// Photos the user marked "I like this one" (their call overrules the coach). The photos themselves are kept
+// on the device until the shoot is finished (src/shoot/keepers.ts).
 const liked = new Set<string>();
 export const resetCoachedForTests = () => { coached.clear(); liked.clear(); };
 
@@ -92,7 +95,8 @@ export function Shoot({ quick = false }: { quick?: boolean }) {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [sheet, setSheet] = useState<null | 'shot' | 'settings' | 'compare'>(null);
+  const [sheet, setSheet] = useState<null | 'shot' | 'settings' | 'compare' | 'finish'>(null);
+  const [keepers, setKeepers] = useState<Keeper[]>([]);
   const [marksHidden, setMarksHidden] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const [imageRatio, setImageRatio] = useState<number | null>(null);
@@ -118,6 +122,17 @@ export function Shoot({ quick = false }: { quick?: boolean }) {
   useEffect(() => preloadPose(), []);
 
   useEffect(() => () => { if (previous) URL.revokeObjectURL(previous.url); }, [previous]);
+  // Liked shots from earlier in this shoot, including before a reload.
+  useEffect(() => {
+    let live = true;
+    void loadKeepers().then((kept) => {
+      if (!live) return;
+      kept.forEach((k) => liked.add(k.id));
+      setKeepers(kept);
+      setLikedTick((n) => n + 1);
+    });
+    return () => { live = false; };
+  }, []);
 
   const activeThemes = profile ? profile.themes.filter((t) => !off.includes(t.id)) : [];
   // The coach's answer, with its level check replaced by the phone's measurement when there is one.
@@ -133,6 +148,19 @@ export function Shoot({ quick = false }: { quick?: boolean }) {
   }, [verdict]);
 
   if (!profile) return null;
+
+  function like(s: Shot) {
+    liked.add(s.id);
+    setLikedTick((n) => n + 1);
+    void addKeeper(s.id, s.file).then(loadKeepers).then(setKeepers);
+  }
+  async function clearShoot() {
+    await clearKeepers();
+    liked.clear();
+    setKeepers([]);
+    setSheet(null);
+    setLikedTick((n) => n + 1);
+  }
   const keyFor = (id: string, excludedThemes = off) => `${id}|${profile.id}|${[...excludedThemes].sort().join(',')}`;
 
   function toggleTheme(id: string) {
@@ -267,7 +295,7 @@ export function Shoot({ quick = false }: { quick?: boolean }) {
             tag={<>
               {tag}
               {!isLiked && (
-                <button type="button" className="like" onClick={() => { liked.add(shot.id); setLikedTick((n) => n + 1); }}>I Like This One</button>
+                <button type="button" className="like" onClick={() => like(shot)}>I Like This One</button>
               )}
             </>}
             title={title(g)}
@@ -326,11 +354,16 @@ export function Shoot({ quick = false }: { quick?: boolean }) {
       <div className="shoot-body">
         <section className="stage" aria-label="Next-shot coaching" ref={stageRef}>{stage}</section>
       </div>
-      {/* Grouped by job: leave this screen, this photo, then the next shot and what it costs. */}
+      {/* Grouped by job: leave or finish this shoot, this photo, then the next shot and what it costs. */}
       <nav className="toolbar" aria-label="Controls">
         <div className="tool-group leave">
           <button type="button" className="tool round" aria-label="Back" onClick={() => navigate(quick ? '/' : '/saved')}><Glyph name="back" /></button>
           <button type="button" className="tool round" aria-label="Shoot settings" onClick={() => setSheet('settings')}><Glyph name="gear" /></button>
+          {keepers.length > 0 && (
+            <button type="button" className="tool finish" aria-label={`Finish Shoot, ${keepers.length} liked`} onClick={() => setSheet('finish')}>
+              <span>Finish</span><span className="count">{keepers.length}</span>
+            </button>
+          )}
         </div>
         {shot && (
           <div className="tool-group photo">
@@ -387,6 +420,7 @@ export function Shoot({ quick = false }: { quick?: boolean }) {
           <figcaption className="break-all">{index ? 'Current' : 'Previous'} · {item.file.name}{liked.has(item.id) && ' · Liked'}</figcaption>
         </figure>)}</div>
       </Sheet>}
+      {sheet === 'finish' && <FinishShoot keepers={keepers} onClose={() => setSheet(null)} onClear={() => void clearShoot()} />}
       {sheet === 'settings' && (
         <Sheet title="Shoot settings" onClose={() => setSheet(null)}>
           <label className="flex items-center justify-between gap-3 py-2 text-sm font-semibold">
