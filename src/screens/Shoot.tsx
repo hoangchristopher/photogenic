@@ -17,8 +17,8 @@ import { exposureSummary } from '../shoot/exposure';
 import { instructionText, instructionTitle, isLeveling, lookVerdict, type Guidance } from '../shoot/guidance';
 import { DISTANCE_KEY, FOCUS_KEY, FRAMING_KEY, LEVEL_KEY, measuredFix, measureShot, withMeasuredLevel, type Measured } from '../shoot/measure';
 import { CropGuide } from '../shoot/CropGuide';
-import { FinishShoot } from '../shoot/FinishShoot';
-import { addKeeper, clearKeepers, loadKeepers, type Keeper } from '../shoot/keepers';
+import { addKeeper, loadKeepers, type Keeper } from '../shoot/keepers';
+import { lastShot, liked, type Shot } from '../shoot/memory';
 import { Glyph, hasMap, Instruction, LOOK_EXPLAINER, LookList, MapPanel, MeasuredTag, PhotoButton, photoLabel, Sheet, SubjectTip } from '../shoot/parts';
 import { markList, ShotPhoto, type ShotMode } from '../shoot/PhotoMarks';
 import { preloadPose } from '../shoot/pose';
@@ -31,17 +31,16 @@ const LOOK_NOTE_KEY = 'photogenic-shoot-look-note';
 const offKey = (profileId: string) => `photogenic-shoot-off:${profileId}`;
 const TRY_AGAIN = 'Try again (may cost another request)';
 
-interface Shot { id: string; file: File; url: string; settings: CameraSettings; measured: Measured | null }
 type Record_ = { status: 'done'; guidance: Guidance; meta: CallMeta } | { status: 'uncertain' };
 interface Problem { title: string; text: string; action: 'settings' | 'credit' | 'retry' | 'retry-cost' | null }
 
 // Memory-only: survives leaving and re-entering the screen, never persisted. Keyed by photo + style +
 // switched-off themes, so the same photo coached toward a different style is asked again.
 const coached = new Map<string, Record_>();
-// Photos the user marked "I like this one" (their call overrules the coach). The photos themselves are kept
-// on the device until the shoot is finished (src/shoot/keepers.ts).
-const liked = new Set<string>();
-export const resetCoachedForTests = () => { coached.clear(); liked.clear(); };
+const coachedKey = (shotId: string, profileId: string, off: readonly string[]) => `${shotId}|${profileId}|${[...off].sort().join(',')}`;
+export const resetCoachedForTests = () => { coached.clear(); liked.clear(); lastShot.current = null; };
+// Coming back to this style's shoot: the shot that was on screen, with fresh object URLs.
+const revive = (s: Shot): Shot => ({ ...s, url: URL.createObjectURL(s.file) });
 
 const read = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 const write = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* optional preference */ } };
@@ -88,14 +87,16 @@ const quickProfile: StyleProfile = {
 export function Shoot({ quick = false }: { quick?: boolean }) {
   const { state } = useSession();
   const profile = quick ? quickProfile : state.profile;
-  const gear = state.about?.gear ?? null;
-  const [shot, setShot] = useState<Shot | null>(null);
-  const [previous, setPrevious] = useState<Shot | null>(null);
+  // The gear saved with the style first: a style picked from the home screen may come without About answers.
+  const gear = profile?.user.gear ?? state.about?.gear ?? null;
+  const [returning] = useState(() => (profile && lastShot.current?.profileId === profile.id ? lastShot.current : null));
+  const [shot, setShot] = useState<Shot | null>(() => (returning ? revive(returning.shot) : null));
+  const [previous, setPrevious] = useState<Shot | null>(() => (returning?.previous ? revive(returning.previous) : null));
   const [result, setResult] = useState<{ guidance: Guidance; meta: CallMeta } | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [sheet, setSheet] = useState<null | 'shot' | 'settings' | 'compare' | 'finish'>(null);
+  const [sheet, setSheet] = useState<null | 'shot' | 'settings' | 'compare'>(null);
   const [keepers, setKeepers] = useState<Keeper[]>([]);
   const [marksHidden, setMarksHidden] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
@@ -108,7 +109,7 @@ export function Shoot({ quick = false }: { quick?: boolean }) {
   const [showLookNote, setShowLookNote] = useState(false);
   const busyRef = useRef(false);
   const holding = useRef(false);
-  const currentId = useRef<string | null>(null);
+  const currentId = useRef<string | null>(returning?.shot.id ?? null);
   const stageRef = useRef<HTMLElement>(null);
   const sheetDragFrom = useRef<number | null>(null);
   const tall = useTall(stageRef);
@@ -133,6 +134,17 @@ export function Shoot({ quick = false }: { quick?: boolean }) {
     });
     return () => { live = false; };
   }, []);
+  // Coming back: the advice for the shot on screen, from what the coach already answered (no new request).
+  useEffect(() => {
+    if (!shot || !profile) return;
+    const known = coached.get(coachedKey(shot.id, profile.id, off));
+    if (known?.status === 'done') setResult({ guidance: known.guidance, meta: known.meta });
+    else if (known?.status === 'uncertain') setProblem({ title: 'This shot’s last suggestion wasn’t confirmed.', text: 'It wasn’t sent again automatically.', action: 'retry-cost' });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Remember the shot on screen for the next visit to this style's shoot.
+  useEffect(() => {
+    if (profile && shot) lastShot.current = { profileId: profile.id, shot, previous };
+  }, [profile, shot, previous]);
 
   const activeThemes = profile ? profile.themes.filter((t) => !off.includes(t.id)) : [];
   // The coach's answer, with its level check replaced by the phone's measurement when there is one.
@@ -154,14 +166,7 @@ export function Shoot({ quick = false }: { quick?: boolean }) {
     setLikedTick((n) => n + 1);
     void addKeeper(s.id, s.file).then(loadKeepers).then(setKeepers);
   }
-  async function clearShoot() {
-    await clearKeepers();
-    liked.clear();
-    setKeepers([]);
-    setSheet(null);
-    setLikedTick((n) => n + 1);
-  }
-  const keyFor = (id: string, excludedThemes = off) => `${id}|${profile.id}|${[...excludedThemes].sort().join(',')}`;
+  const keyFor = (id: string, excludedThemes = off) => coachedKey(id, profile.id, excludedThemes);
 
   function toggleTheme(id: string) {
     if (!profile) return;
@@ -360,7 +365,7 @@ export function Shoot({ quick = false }: { quick?: boolean }) {
           <button type="button" className="tool round" aria-label="Back" onClick={() => navigate(quick ? '/' : '/saved')}><Glyph name="back" /></button>
           <button type="button" className="tool round" aria-label="Shoot settings" onClick={() => setSheet('settings')}><Glyph name="gear" /></button>
           {keepers.length > 0 && (
-            <button type="button" className="tool finish" aria-label={`Finish Shoot, ${keepers.length} liked`} onClick={() => setSheet('finish')}>
+            <button type="button" className="tool finish" aria-label={`Finish Shoot, ${keepers.length} liked`} disabled={busy} onClick={() => navigate(quick ? '/finish/quick' : '/finish')}>
               <span>Finish</span><span className="count">{keepers.length}</span>
             </button>
           )}
@@ -420,7 +425,6 @@ export function Shoot({ quick = false }: { quick?: boolean }) {
           <figcaption className="break-all">{index ? 'Current' : 'Previous'} · {item.file.name}{liked.has(item.id) && ' · Liked'}</figcaption>
         </figure>)}</div>
       </Sheet>}
-      {sheet === 'finish' && <FinishShoot keepers={keepers} onClose={() => setSheet(null)} onClear={() => void clearShoot()} />}
       {sheet === 'settings' && (
         <Sheet title="Shoot settings" onClose={() => setSheet(null)}>
           <label className="flex items-center justify-between gap-3 py-2 text-sm font-semibold">

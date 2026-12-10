@@ -8,6 +8,7 @@ import { useHashRoute } from './lib/router';
 import { About } from './screens/About';
 import { Analyzing } from './screens/Analyzing';
 import { Confirm } from './screens/Confirm';
+import { Finish } from './screens/Finish';
 import { Inspect } from './screens/Inspect';
 import { Saved } from './screens/Saved';
 import { Shoot } from './screens/Shoot';
@@ -45,6 +46,8 @@ function screenFor(segments: string[], s: SessionState): ReactNode {
       return s.profile ? <Saved /> : <Redirect to="/confirm" />;
     case 'shoot':
       return arg === 'quick' ? <Shoot key="quick" quick /> : s.profile ? <Shoot key="style" /> : <Redirect to="/confirm" />;
+    case 'finish':
+      return <Finish quick={arg === 'quick'} />;
     default:
       return <Redirect to="/" />;
   }

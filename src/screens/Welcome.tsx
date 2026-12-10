@@ -1,4 +1,7 @@
+import { useState } from 'react';
 import { resetCostLog } from '../lib/openrouter';
+import { forgetStyle, listStyles } from '../lib/styles';
+import type { StyleProfile } from '../shared/style-profile';
 import { navigate } from '../lib/router';
 import { useSession, type SessionState } from '../state/session';
 
@@ -20,6 +23,15 @@ const STEPS = [
 export function Welcome() {
   const { state, dispatch } = useSession();
   const resume = resumeRoute(state);
+  const [styles, setStyles] = useState(listStyles);
+  const shootWith = (profile: StyleProfile) => {
+    dispatch({ type: 'confirmed', profile });
+    navigate('/shoot');
+  };
+  const remove = (id: string) => {
+    forgetStyle(id);
+    setStyles(listStyles());
+  };
   const start = () => {
     dispatch({ type: 'reset' });
     resetCostLog();
@@ -52,6 +64,29 @@ export function Welcome() {
         </button>
         <button type="button" className="btn-secondary" onClick={() => navigate('/shoot/quick')}>Get feedback on one shot</button>
       </div>
+      {styles.length > 0 && (
+        <section className="space-y-3" aria-labelledby="your-styles">
+          <h2 id="your-styles" className="text-lg font-bold">Your styles</h2>
+          <p className="hint">Styles you saved in this browser. Shoot with one again without picking photos.</p>
+          <ul className="space-y-3" aria-label="Your styles">
+            {styles.map((p) => (
+              <li key={p.id} className="card space-y-2">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="font-bold">{p.name}</h3>
+                    <p className="hint">Saved {new Date(p.createdAt).toLocaleDateString()} · {p.themes.length} theme{p.themes.length === 1 ? '' : 's'}</p>
+                  </div>
+                  <button type="button" className="shrink-0 text-sm font-semibold text-muted underline" aria-label={`Remove ${p.name}`} onClick={() => remove(p.id)}>Remove</button>
+                </div>
+                <ul className="flex flex-wrap gap-1 text-xs">
+                  {p.themes.map((t) => <li key={t.id} className="rounded-full bg-accent px-2 py-0.5 text-accent-ink">{t.name}</li>)}
+                </ul>
+                <button type="button" className="btn-primary w-full" aria-label={`Shoot with ${p.name}`} onClick={() => shootWith(p)}>Shoot with this style</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

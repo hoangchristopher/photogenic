@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { synthesisFixture, synthesizedState } from '../test/fixtures';
 import { renderWithSession } from '../test/utils';
+import { listStyles } from '../lib/styles';
 import { Confirm } from './Confirm';
 
 it('builds a profile from the checked themes and the chosen name', async () => {
@@ -57,4 +58,12 @@ it('Back returns to /summary', async () => {
   renderWithSession(<Confirm />, synthesizedState());
   await userEvent.click(screen.getByRole('button', { name: 'Back' }));
   expect(window.location.hash).toBe('#/summary');
+});
+
+it('adds the confirmed style to the styles kept in this browser', async () => {
+  const user = userEvent.setup();
+  const { state } = renderWithSession(<Confirm />, synthesizedState());
+  await user.type(screen.getByLabelText(/name this style/i), 'Golden hills');
+  await user.click(screen.getByRole('button', { name: 'Confirm' }));
+  expect(listStyles()).toEqual([state().profile]);
 });

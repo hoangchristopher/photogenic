@@ -6,6 +6,7 @@ import { buildProfile } from '../lib/profile';
 import { navigate } from '../lib/router';
 import { useSession } from '../state/session';
 import { SETTING_KEYS } from '../types';
+import { rememberStyle } from '../lib/styles';
 
 export function Confirm() {
   const { state, dispatch } = useSession();
@@ -17,6 +18,7 @@ export function Confirm() {
   const confirm = () => {
     const profile = buildProfile({ name: state.profileName, about: state.about, synthesis: synthesis.data, selectedThemeIds: chosen, selectedGenres: state.selectedGenres, goal: state.goal });
     dispatch({ type: 'confirmed', profile });
+    rememberStyle(profile);
     navigate('/saved');
   };
 
