@@ -14,11 +14,14 @@ export function redirect(path: string): void {
 }
 
 export function useHashRoute() {
-  const [route, setRoute] = useState(() => parseHash(window.location.hash));
+  const [, setTick] = useState(0);
   useEffect(() => {
-    const onChange = () => setRoute(parseHash(window.location.hash));
+    const onChange = () => setTick((n) => n + 1);
     window.addEventListener('hashchange', onChange);
     return () => window.removeEventListener('hashchange', onChange);
   }, []);
-  return route;
+  // Read on every render, not kept in state: when one tap changes the session and calls navigate(), the
+  // render that follows must already show the new route (hashchange fires later). Otherwise the old screen
+  // renders against the new session and its redirect wins (Saved's Back to Home landed on the photo picker).
+  return parseHash(window.location.hash);
 }

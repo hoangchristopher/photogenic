@@ -13,21 +13,37 @@ const memory = new Map<string, Keeper>();
 
 const byTime = (a: Keeper, b: Keeper) => a.addedAt - b.addedAt;
 
-export async function addKeeper(id: string, file: File): Promise<void> {
-  if (memory.has(id)) return;
-  const keeper: Keeper = { id, name: file.name || 'photo.jpg', type: file.type || 'image/jpeg', data: await file.arrayBuffer(), addedAt: Date.now() };
-  memory.set(id, keeper);
-  try { await set(id, keeper, store()); } catch { /* memory copy still works for this visit */ }
+// Photos still being stored. Clearing waits for them, so a like that lands mid-clear can't bring a photo back.
+const inFlight = new Set<Promise<void>>();
+// Bumped by every clear: a store or read that started before it drops its result instead of reviving photos.
+let generation = 0;
+
+export function addKeeper(id: string, file: File): Promise<void> {
+  if (memory.has(id)) return Promise.resolve();
+  const started = generation;
+  const job = (async () => {
+    const keeper: Keeper = { id, name: file.name || 'photo.jpg', type: file.type || 'image/jpeg', data: await file.arrayBuffer(), addedAt: Date.now() };
+    if (started !== generation) return;
+    memory.set(id, keeper);
+    try { await set(id, keeper, store()); } catch { /* memory copy still works for this visit */ }
+  })();
+  inFlight.add(job);
+  void job.finally(() => inFlight.delete(job));
+  return job;
 }
 
 export async function loadKeepers(): Promise<Keeper[]> {
+  const started = generation;
   try {
-    for (const [, k] of await entries<string, Keeper>(store())) if (!memory.has(k.id)) memory.set(k.id, k);
+    const stored = await entries<string, Keeper>(store());
+    if (started === generation) for (const [, k] of stored) if (!memory.has(k.id)) memory.set(k.id, k);
   } catch { /* storage blocked: memory only */ }
   return [...memory.values()].sort(byTime);
 }
 
 export async function clearKeepers(): Promise<void> {
+  generation++;
+  await Promise.allSettled([...inFlight]);
   memory.clear();
   try { await clear(store()); } catch { /* nothing stored */ }
 }

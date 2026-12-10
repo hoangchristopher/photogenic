@@ -57,3 +57,18 @@ it('redirects #/shoot onward when no style is saved', async () => {
   render(<App />);
   await waitFor(() => expect(window.location.hash).not.toBe('#/shoot'));
 });
+
+it('Back to Home on the Saved page lands on the home screen, not the photo picker', async () => {
+  saveSettings({ apiKey: 'sk-or-test' });
+  const { buildProfile } = await import('./lib/profile');
+  const { synthesisFixture } = await import('./test/fixtures');
+  const profile = buildProfile({ name: 'Golden hills', about: null, synthesis: synthesisFixture, selectedThemeIds: ['rule-of-thirds'], selectedGenres: [] });
+  await saveSession({ ...synthesizedState(), profile });
+  window.location.hash = '#/saved';
+  render(<App />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Back to Home' }));
+  expect(await screen.findByRole('heading', { name: 'Find the style you keep saving.' })).toBeInTheDocument();
+  // Give any redirect a chance to fire before checking where we ended up.
+  await new Promise((r) => setTimeout(r, 50));
+  expect(window.location.hash).toBe('#/');
+});

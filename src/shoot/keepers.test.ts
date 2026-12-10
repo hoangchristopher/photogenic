@@ -26,6 +26,23 @@ describe('keepers store', () => {
     expect((await loadKeepers()).map((k) => k.id)).toEqual(['a']);
   });
 
+  it('does not bring back a photo that was still being stored when the shoot was cleared', async () => {
+    const adding = addKeeper('a', photo('a.jpg'));
+    await clearKeepers();
+    await adding;
+    forgetKeepersInMemoryForTests();
+    expect(await loadKeepers()).toEqual([]);
+  });
+
+  it('does not bring back a photo from a read that was under way when the shoot was cleared', async () => {
+    await addKeeper('a', photo('a.jpg'));
+    forgetKeepersInMemoryForTests();
+    const reading = loadKeepers();
+    await clearKeepers();
+    await reading;
+    expect(await loadKeepers()).toEqual([]);
+  });
+
   it('clears everything when the shoot is finished', async () => {
     await addKeeper('a', photo('a.jpg'));
     await clearKeepers();
